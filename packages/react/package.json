@@ -1,0 +1,47 @@
+{
+  "name": "@clanker-canvas/react",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./theme.css": "./dist/theme.css"
+  },
+  "dependencies": {
+    "@clanker-canvas/core": "0.1.0",
+    "lucide-react": "^1.89.0"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jessems/clanker-canvas.git",
+    "directory": "packages/react"
+  },
+  "homepage": "https://github.com/jessems/clanker-canvas/tree/main/packages/react#readme",
+  "bugs": {
+    "url": "https://github.com/jessems/clanker-canvas/issues"
+  },
+  "description": "An embeddable React sticky-note whiteboard with local editing, zoom, snapping and mobile controls.",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "whiteboard",
+    "sticky-notes",
+    "clanker-canvas",
+    "canvas"
+  ],
+  "scripts": {
+    "prepack": "tsc -b && node build-css.mjs"
+  }
+}

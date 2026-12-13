@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Worker keeps its original name so the live URL and existing boards (Durable Objects) keep working
+  // after the rename to Clanker Canvas.
+  "name": "think-visually",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-01-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/mcp", "/mcp/*", "/api/*", "/ws/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BOARDS",
+        "class_name": "BoardDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["BoardDO"]
+    }
+  ],
+  // Keep the old workers.dev URL alive: existing agent MCP configs and links keep working,
+  // and pages there redirect to the canonical domain in the browser.
+  "workers_dev": true,
+  // Canonical domain. www redirects to the apex in the browser (see src/client/canonicalHost.ts).
+  "routes": [
+    { "pattern": "clankercanvas.com", "custom_domain": true },
+    { "pattern": "www.clankercanvas.com", "custom_domain": true }
+  ],
+  "vars": {
+    // Links returned to agents (create_board, get_board, ...) always use the canonical domain,
+    // even when the agent's MCP config still points at the old workers.dev URL.
+    "PUBLIC_URL": "https://clankercanvas.com"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,362 @@
+import {
+  clampNoteDimensions,
+  DEFAULT_NOTE_HEIGHT,
+  DEFAULT_NOTE_WIDTH,
+  generateNoteId,
+  normalizeColor,
+  type LayoutMode,
+  type LayoutNoteInput,
+  type NoteColor,
+  type StickyNote,
+} from './types.js';
+
+const NOTE_GAP = 28;
+const CLUSTER_GAP = 180;
+const COLUMN_GAP = 140;
+
+const GROUP_PALETTE: NoteColor[] = [
+  'yellow',
+  'sky',
+  'mint',
+  'coral',
+  'lavender',
+  'peach',
+  'sand',
+];
+
+function estimateHeight(text: string, width: number, explicitHeight?: number): number {
+  if (typeof explicitHeight === 'number' && Number.isFinite(explicitHeight)) {
+    return clampNoteDimensions(width, explicitHeight).height;
+  }
+  const charsPerLine = Math.max(16, Math.floor((width - 32) / 8.5));
+  const lines = text.split('\n').reduce((sum, line) => {
+    return sum + Math.max(1, Math.ceil(line.length / charsPerLine));
+  }, 0);
+  const needed = 52 + lines * 22;
+  return clampNoteDimensions(width, Math.max(DEFAULT_NOTE_HEIGHT, Math.min(340, needed))).height;
+}
+
+function makeNote(
+  input: LayoutNoteInput,
+  x: number,
+  y: number,
+  zIndex: number,
+  now: number,
+  fallbackColor: NoteColor = 'yellow'
+): StickyNote {
+  const { width } = clampNoteDimensions(input.width, input.height);
+  const height = estimateHeight(input.text, width, input.height);
+  return {
+    id: input.id?.trim() || generateNoteId(),
+    text: input.text,
+    x: Math.round(x),
+    y: Math.round(y),
+    width,
+    height,
+    color: input.color ? normalizeColor(input.color) : fallbackColor,
+    zIndex,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function boxesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+  padding = 24
+): boolean {
+  return !(
+    a.x + a.width + padding <= b.x ||
+    b.x + b.width + padding <= a.x ||
+    a.y + a.height + padding <= b.y ||
+    b.y + b.height + padding <= a.y
+  );
+}
+
+/**
+ * Finds a clean non-overlapping coordinate near an anchor point (or board bounds).
+ */
+export function findOpenPosition(
+  existing: StickyNote[],
+  width = DEFAULT_NOTE_WIDTH,
+  height = DEFAULT_NOTE_HEIGHT,
+  anchor?: { x: number; y: number }
+): { x: number; y: number } {
+  const startX = anchor ? Math.round(anchor.x) : 80;
+  const startY = anchor ? Math.round(anchor.y) : 80;
+
+  if (existing.length === 0) {
+    return { x: startX, y: startY };
+  }
+
+  // If no explicit anchor, place cleanly to the right or below existing constellation
+  let baseX = startX;
+  let baseY = startY;
+  if (!anchor) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    for (const n of existing) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + n.width);
+    }
+    baseX = Math.round(maxX + NOTE_GAP);
+    baseY = Math.round(minY);
+    if (baseX - minX > 1400) {
+      baseX = Math.round(minX);
+      const maxY = Math.max(...existing.map((n) => n.y + n.height));
+      baseY = Math.round(maxY + NOTE_GAP);
+    }
+  }
+
+  const stepX = width + NOTE_GAP;
+  const stepY = height + NOTE_GAP;
+
+  for (let ring = 0; ring <= 12; ring++) {
+    for (let dy = 0; dy <= ring; dy++) {
+      for (let dx = 0; dx <= ring; dx++) {
+        if (dx !== ring && dy !== ring) continue;
+        const candidates = [
+          { x: baseX + dx * stepX, y: baseY + dy * stepY },
+          ...(dx > 0 ? [{ x: baseX - dx * stepX, y: baseY + dy * stepY }] : []),
+          ...(dy > 0 ? [{ x: baseX + dx * stepX, y: baseY - dy * stepY }] : []),
+        ];
+        for (const c of candidates) {
+          const box = { x: c.x, y: c.y, width, height };
+          if (!existing.some((n) => boxesOverlap(box, n))) {
+            return c;
+          }
+        }
+      }
+    }
+  }
+
+  const maxY = Math.max(...existing.map((n) => n.y + n.height));
+  return { x: baseX, y: Math.round(maxY + NOTE_GAP) };
+}
+
+function groupNotes(inputs: LayoutNoteInput[]): Array<{ key: string; items: LayoutNoteInput[]; defaultColor: NoteColor }> {
+  const map = new Map<string, LayoutNoteInput[]>();
+  const hasExplicitGroup = inputs.some((i) => Boolean(i.group?.trim()));
+
+  for (const item of inputs) {
+    const key = hasExplicitGroup
+      ? (item.group?.trim() || 'General')
+      : (item.color || 'yellow');
+    const list = map.get(key);
+    if (list) list.push(item);
+    else map.set(key, [item]);
+  }
+
+  return Array.from(map.entries()).map(([key, items], idx) => ({
+    key,
+    items,
+    defaultColor: GROUP_PALETTE[idx % GROUP_PALETTE.length],
+  }));
+}
+
+/**
+ * Generates non-overlapping sticky note coordinates for any constellation layout mode.
+ */
+export function layoutConstellation(
+  inputs: LayoutNoteInput[],
+  mode: LayoutMode = 'clusters',
+  origin = { x: 80, y: 80 }
+): StickyNote[] {
+  if (inputs.length === 0) return [];
+  const now = Date.now();
+
+  if (mode === 'freeform') {
+    const placed: StickyNote[] = [];
+    inputs.forEach((input, idx) => {
+      const { width } = clampNoteDimensions(input.width, input.height);
+      const height = estimateHeight(input.text, width, input.height);
+      const hasCoords = typeof input.x === 'number' && typeof input.y === 'number';
+      const pos = hasCoords
+        ? { x: input.x!, y: input.y! }
+        : findOpenPosition(placed, width, height, { x: origin.x, y: origin.y });
+      placed.push(makeNote(input, pos.x, pos.y, idx + 1, now));
+    });
+    return placed;
+  }
+
+  if (mode === 'grid') {
+    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(inputs.length))));
+    const placed: StickyNote[] = [];
+    const colWidths = Array(cols).fill(DEFAULT_NOTE_WIDTH);
+    const rowHeights: number[] = [];
+
+    const dims = inputs.map((item) => {
+      const { width } = clampNoteDimensions(item.width, item.height);
+      const height = estimateHeight(item.text, width, item.height);
+      return { width, height };
+    });
+
+    dims.forEach((d, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      colWidths[col] = Math.max(colWidths[col], d.width);
+      rowHeights[row] = Math.max(rowHeights[row] ?? 0, d.height);
+    });
+
+    inputs.forEach((item, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      let x = origin.x;
+      for (let c = 0; c < col; c++) x += colWidths[c] + NOTE_GAP;
+      let y = origin.y;
+      for (let r = 0; r < row; r++) y += rowHeights[r] + NOTE_GAP;
+      placed.push(makeNote(item, x, y, idx + 1, now));
+    });
+    return placed;
+  }
+
+  if (mode === 'columns') {
+    const groups = groupNotes(inputs);
+    const placed: StickyNote[] = [];
+    let cursorX = origin.x;
+    let z = 1;
+
+    for (const group of groups) {
+      let cursorY = origin.y;
+      let maxColWidth = DEFAULT_NOTE_WIDTH;
+      for (const item of group.items) {
+        const note = makeNote(item, cursorX, cursorY, z++, now, group.defaultColor);
+        placed.push(note);
+        cursorY += note.height + NOTE_GAP;
+        maxColWidth = Math.max(maxColWidth, note.width);
+      }
+      cursorX += maxColWidth + COLUMN_GAP;
+    }
+    return placed;
+  }
+
+  if (mode === 'flow') {
+    const groups = groupNotes(inputs);
+    const placed: StickyNote[] = [];
+    let cursorY = origin.y;
+    let z = 1;
+
+    for (const group of groups) {
+      let cursorX = origin.x;
+      let maxRowHeight = DEFAULT_NOTE_HEIGHT;
+      for (const item of group.items) {
+        const note = makeNote(item, cursorX, cursorY, z++, now, group.defaultColor);
+        placed.push(note);
+        cursorX += note.width + NOTE_GAP + 16;
+        maxRowHeight = Math.max(maxRowHeight, note.height);
+      }
+      cursorY += maxRowHeight + CLUSTER_GAP * 0.75;
+    }
+    return placed;
+  }
+
+  if (mode === 'radial') {
+    const placed: StickyNote[] = [];
+    const centerX = origin.x + 420;
+    const centerY = origin.y + 300;
+    const first = inputs[0];
+    const centerNote = makeNote(
+      first,
+      centerX - DEFAULT_NOTE_WIDTH / 2,
+      centerY - DEFAULT_NOTE_HEIGHT / 2,
+      1,
+      now,
+      'yellow'
+    );
+    placed.push(centerNote);
+
+    const rest = inputs.slice(1);
+    let idx = 0;
+    let ring = 1;
+    while (idx < rest.length) {
+      const capacity = ring === 1 ? Math.min(6, rest.length - idx) : Math.min(ring * 6, rest.length - idx);
+      const radiusX = ring * 310;
+      const radiusY = ring * 235;
+      for (let k = 0; k < capacity; k++) {
+        const item = rest[idx++];
+        const angle = (2 * Math.PI * k) / capacity - Math.PI / 2;
+        const { width } = clampNoteDimensions(item.width, item.height);
+        const height = estimateHeight(item.text, width, item.height);
+        const x = centerX + Math.cos(angle) * radiusX - width / 2;
+        const y = centerY + Math.sin(angle) * radiusY - height / 2;
+        placed.push(
+          makeNote(item, x, y, placed.length + 1, now, GROUP_PALETTE[(idx) % GROUP_PALETTE.length])
+        );
+      }
+      ring++;
+    }
+    return placed;
+  }
+
+  // Default: 'clusters' — compact tidy sub-grids per group separated generously
+  const groups = groupNotes(inputs);
+  const clusterCols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(groups.length))));
+
+  // Measure each cluster first so rows/cols align cleanly without overlap
+  const measured = groups.map((group) => {
+    const subCols = group.items.length <= 2 ? group.items.length : Math.min(3, Math.ceil(Math.sqrt(group.items.length)));
+    const localNotes: StickyNote[] = [];
+    const colWidths = Array(subCols).fill(DEFAULT_NOTE_WIDTH);
+    const rowHeights: number[] = [];
+
+    const dims = group.items.map((item) => {
+      const { width } = clampNoteDimensions(item.width, item.height);
+      const height = estimateHeight(item.text, width, item.height);
+      return { width, height };
+    });
+
+    dims.forEach((d, i) => {
+      const c = i % subCols;
+      const r = Math.floor(i / subCols);
+      colWidths[c] = Math.max(colWidths[c], d.width);
+      rowHeights[r] = Math.max(rowHeights[r] ?? 0, d.height);
+    });
+
+    group.items.forEach((item, i) => {
+      const c = i % subCols;
+      const r = Math.floor(i / subCols);
+      let x = 0;
+      for (let cc = 0; cc < c; cc++) x += colWidths[cc] + NOTE_GAP;
+      let y = 0;
+      for (let rr = 0; rr < r; rr++) y += rowHeights[rr] + NOTE_GAP;
+      localNotes.push(makeNote(item, x, y, i + 1, now, group.defaultColor));
+    });
+
+    const totalW = colWidths.reduce((s, w) => s + w, 0) + NOTE_GAP * Math.max(0, subCols - 1);
+    const totalH = rowHeights.reduce((s, h) => s + h, 0) + NOTE_GAP * Math.max(0, rowHeights.length - 1);
+    return { localNotes, totalW, totalH };
+  });
+
+  const gridColWidths = Array(clusterCols).fill(0);
+  const gridRowHeights: number[] = [];
+  measured.forEach((m, idx) => {
+    const c = idx % clusterCols;
+    const r = Math.floor(idx / clusterCols);
+    gridColWidths[c] = Math.max(gridColWidths[c], m.totalW);
+    gridRowHeights[r] = Math.max(gridRowHeights[r] ?? 0, m.totalH);
+  });
+
+  const placed: StickyNote[] = [];
+  let z = 1;
+  measured.forEach((m, idx) => {
+    const c = idx % clusterCols;
+    const r = Math.floor(idx / clusterCols);
+    let offsetX = origin.x;
+    for (let cc = 0; cc < c; cc++) offsetX += gridColWidths[cc] + CLUSTER_GAP;
+    let offsetY = origin.y;
+    for (let rr = 0; rr < r; rr++) offsetY += gridRowHeights[rr] + CLUSTER_GAP;
+
+    for (const note of m.localNotes) {
+      placed.push({
+        ...note,
+        x: Math.round(note.x + offsetX),
+        y: Math.round(note.y + offsetY),
+        zIndex: z++,
+      });
+    }
+  });
+
+  return placed;
+}

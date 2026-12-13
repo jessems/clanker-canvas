@@ -1,0 +1,77 @@
+<img src="public/favicon.svg" width="64" height="64" alt="">
+
+# Clanker Canvas
+
+[Try Clanker Canvas](https://clankercanvas.com) · [Embed the editor](packages/README.md) · [MIT license](LICENSE)
+
+Clanker Canvas is a sticky-note whiteboard you can edit alongside an AI agent. Ask the agent to lay out a set of ideas, move related notes together, then ask what changed. The agent can read the text, positions, edits and spatial groups through the Model Context Protocol (MCP).
+
+Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a board and share the link. The server asks the agent to call `get_board` at the start of each turn. Your edits stay on the board until the agent reads them.
+
+**Board links grant edit access.** Anyone with a hosted board URL can read and change its contents. Keep private board URLs out of issues and screenshots. For local-only use, embed the React component or use the file-backed example below.
+
+## Reuse the whiteboard
+
+[Embed Clanker Canvas in another app](packages/README.md) with `@clanker-canvas/core` for local state, layout and agent context, `@clanker-canvas/react` for the editor, and optional `@clanker-canvas/mcp` for agent tools. Run `npm run pack:packages` to build installable tarballs. The [local MCP example](examples/local-mcp.mjs) saves a board to a JSON file.
+
+## Architecture
+
+- **Single Cloudflare Worker** (`src/worker/index.ts`) serving:
+  - React + Vite + Tailwind SPA via **Workers Static Assets** (`dist/client`)
+  - Remote **Streamable HTTP MCP** server at `/mcp` (`@modelcontextprotocol/sdk`)
+  - Live WebSocket sync at `/ws/:boardId`
+  - REST helpers at `/api/boards` and `/api/health`
+- **SQLite-backed Durable Object** (`src/worker/board-do.ts`):
+  - One `BoardDO` per board slug persisting notes, title, revision, diff baseline, and durable handoff submissions indefinitely in SQLite
+  - WebSocket Hibernation API for real-time agent-to-browser updates without page reloads
+  - Pull-per-turn sync: `get_board` returns only what the user changed since the agent's last read (or a one-line "no changes"), and marks it read
+  - Optional blocking handoff (`wait_for_user` + an "Agent waiting · Send" button shown only while an agent waits) for when the user asks the agent to wait
+
+## MCP Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `create_board` | Create a new live whiteboard with optional title, initial sticky notes, and constellation layout (`clusters`, `columns`, `grid`, `flow`, `radial`, `freeform`). |
+| `get_board` | Call at the start of every user message. Returns what the user changed since the agent's last read plus spatial clusters, or "no changes". `view: "full"` returns every note. |
+| `set_board` | Replace the board with a new constellation and animate updates live in the open browser. |
+| `mutate_notes` | Incrementally add, edit, move, recolor, resize, or delete notes (or rename the board) live. |
+| `arrange_notes` | Re-arrange existing notes into a clean non-overlapping constellation without rewriting their text. |
+| `wait_for_user` | Only when the user asks the agent to wait. Blocks until the user clicks **Send** (shown while the agent waits); returns `{ status: "submitted", diff, spatial, notes }` or `{ status: "still_editing" }` after ~45s so the agent can seamlessly re-wait. |
+
+## Run locally
+
+Use Node.js 22 with npm. From a fresh clone, run
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+npm run preview
+```
+
+Open [localhost:8787](http://localhost:8787) and connect your agent to `http://localhost:8787/mcp`. The local settings keep generated links on your machine. For hot reload, run `npm run dev` and open [localhost:5173](http://localhost:5173).
+
+## Deploy your own instance
+
+The checked-in `wrangler.jsonc` describes the hosted Clanker Canvas instance. Before deploying a fork, choose a unique Worker `name`, remove the `routes` array and remove `vars.PUBLIC_URL` to use your own `workers.dev` address. For a custom domain, configure your own routes and set `PUBLIC_URL` to your origin.
+
+```sh
+npx wrangler login
+npm run deploy
+```
+
+To require a bearer token on `/mcp`, set it with `npx wrangler secret put MCP_AUTH_TOKEN`. The REST endpoints and WebSocket connections still use board links for access. The app stores hosted notes in Cloudflare Durable Objects until they are deleted.
+
+## Contribute
+
+Issues and pull requests are welcome. Include a short reproduction for bugs and add tests for behavior changes. Run these checks before submitting a change.
+
+```sh
+npm run typecheck
+npm test
+```
+
+The test command builds the client and runs the unit and integration suites, including the local Worker.
+
+## License
+
+Clanker Canvas is available under the [MIT License](LICENSE).

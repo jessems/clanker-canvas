@@ -1,0 +1,82 @@
+@layer base {
+  :root {
+    --canvas-bg: #f6f3ec;
+    --canvas-dot: rgba(120, 113, 102, 0.24);
+    --surface-panel: rgba(255, 253, 249, 0.88);
+    --surface-border: rgba(45, 42, 36, 0.1);
+    --ink-primary: #1f1d1a;
+    --ink-secondary: #625d55;
+    --ink-muted: #8f897f;
+    --accent-primary: #1f1d1a;
+    --accent-primary-hover: #35322d;
+    --accent-primary-ink: #faf8f4;
+  }
+
+  .dark {
+    --canvas-bg: #161618;
+    --canvas-dot: rgba(255, 255, 255, 0.12);
+    --surface-panel: rgba(28, 28, 32, 0.88);
+    --surface-border: rgba(255, 255, 255, 0.11);
+    --ink-primary: #f4f2ed;
+    --ink-secondary: #b4b0a8;
+    --ink-muted: #7c7870;
+    --accent-primary: #f4f2ed;
+    --accent-primary-hover: #e5e1d8;
+    --accent-primary-ink: #161618;
+  }
+
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+.font-note {
+  font-family: 'Nunito', 'Inter', ui-rounded, sans-serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.studio-panel {
+  background-color: var(--surface-panel);
+  border: 1px solid var(--surface-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 1px 2px rgba(20, 18, 15, 0.05),
+    0 8px 24px -6px rgba(20, 18, 15, 0.1);
+}
+
+.dark .studio-panel {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 10px 28px -6px rgba(0, 0, 0, 0.55);
+}
+
+.sticky-note-shadow {
+  box-shadow:
+    0 1px 1px rgba(32, 26, 18, 0.06),
+    0 4px 10px -2px rgba(32, 26, 18, 0.1),
+    0 10px 20px -8px rgba(32, 26, 18, 0.08);
+}
+
+.sticky-note-shadow-lifted {
+  box-shadow:
+    0 2px 4px rgba(32, 26, 18, 0.08),
+    0 14px 28px -6px rgba(32, 26, 18, 0.18),
+    0 22px 40px -12px rgba(32, 26, 18, 0.14);
+}
+
+.dark .sticky-note-shadow {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 18px -4px rgba(0, 0, 0, 0.45);
+}
+
+.dark .sticky-note-shadow-lifted {
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.45),
+    0 18px 34px -6px rgba(0, 0, 0, 0.65);
+}

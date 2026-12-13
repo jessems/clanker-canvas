@@ -1,0 +1,38 @@
+{
+  "name": "@clanker-canvas/core",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jessems/clanker-canvas.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/jessems/clanker-canvas/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/jessems/clanker-canvas/issues"
+  },
+  "description": "In-memory sticky-note whiteboard with layouts, undo, change tracking and spatial groups for AI agents.",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "whiteboard",
+    "sticky-notes",
+    "clanker-canvas",
+    "canvas"
+  ],
+  "scripts": {
+    "prepack": "tsc -b"
+  }
+}

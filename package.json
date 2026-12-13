@@ -1,0 +1,59 @@
+{
+  "name": "clanker-canvas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:packages && concurrently \"npm run dev:client\" \"npm run dev:worker\" \"npm run watch:packages\"",
+    "dev:client": "vite",
+    "dev:worker": "wrangler dev --port 8787",
+    "build": "npm run build:packages && vite build",
+    "preview": "npm run build && wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler deploy",
+    "typecheck": "npm run build:packages && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "npm run build && vitest run",
+    "test:watch": "npm run build:packages && vitest",
+    "build:packages": "tsc -b packages/core packages/react packages/mcp && node packages/react/build-css.mjs",
+    "prepare": "npm run build:packages",
+    "pack:packages": "npm run build:packages && node -e \"require('node:fs').mkdirSync('dist/packages', {recursive:true})\" && npm pack --workspaces --pack-destination dist/packages",
+    "watch:packages": "tsc -b packages/core packages/react packages/mcp --watch --preserveWatchOutput"
+  },
+  "dependencies": {
+    "@clanker-canvas/core": "0.1.0",
+    "@clanker-canvas/mcp": "0.1.0",
+    "@clanker-canvas/react": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "lucide-react": "^1.89.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@tailwindcss/node": "^4.3.5",
+    "@tailwindcss/oxide": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "happy-dom": "^21.0.4",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.1"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jessems/clanker-canvas.git"
+  },
+  "homepage": "https://github.com/jessems/clanker-canvas#readme",
+  "bugs": {
+    "url": "https://github.com/jessems/clanker-canvas/issues"
+  }
+}

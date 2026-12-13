@@ -1,0 +1,43 @@
+{
+  "name": "@clanker-canvas/mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@clanker-canvas/core": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jessems/clanker-canvas.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/jessems/clanker-canvas/tree/main/packages/mcp#readme",
+  "bugs": {
+    "url": "https://github.com/jessems/clanker-canvas/issues"
+  },
+  "description": "Model Context Protocol tools for reading and editing Clanker Canvas whiteboards.",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "whiteboard",
+    "sticky-notes",
+    "clanker-canvas",
+    "mcp"
+  ],
+  "scripts": {
+    "prepack": "tsc -b"
+  }
+}

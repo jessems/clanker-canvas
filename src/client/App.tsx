@@ -1,0 +1,78 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { isValidBoardSlug } from '@clanker-canvas/core';
+import { LandingPage } from './components/LandingPage.js';
+import { WhiteboardView } from './components/WhiteboardView.js';
+
+function getBoardIdFromPath(pathname: string): string | null {
+  const seg = pathname.replace(/^\/+|\/+$/g, '').split('/')[0] ?? '';
+  if (!seg) return null;
+  return isValidBoardSlug(seg) ? seg : null;
+}
+
+export const App: React.FC = () => {
+  const [boardId, setBoardId] = useState<string | null>(() =>
+    getBoardIdFromPath(window.location.pathname)
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tv:theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', darkMode ? '#161618' : '#f6f3ec');
+    }
+    try {
+      window.localStorage.setItem('tv:theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setBoardId(getBoardIdFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToBoard = useCallback((id: string) => {
+    window.history.pushState({}, '', `/${id}`);
+    setBoardId(id);
+  }, []);
+
+  const navigateHome = useCallback(() => {
+    window.history.pushState({}, '', '/');
+    setBoardId(null);
+  }, []);
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((d) => !d);
+  }, []);
+
+  if (boardId) {
+    return (
+      <WhiteboardView
+        key={boardId}
+        boardId={boardId}
+        darkMode={darkMode}
+        onToggleDarkMode={toggleDarkMode}
+        onGoHome={navigateHome}
+      />
+    );
+  }
+
+  return (
+    <LandingPage
+      darkMode={darkMode}
+      onToggleDarkMode={toggleDarkMode}
+      onOpenBoard={navigateToBoard}
+    />
+  );
+};
