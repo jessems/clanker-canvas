@@ -27,7 +27,7 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
   const [fitKey, setFitKey] = useState(0);
   const [inset, setInset] = useState<number>();
 
-  // Position the opening view below the floating headline without clipping the canvas.
+  // Position the opening view below the headline without clipping the canvas.
   useLayoutEffect(() => {
     const measure = () => {
       if (local.current || !intro.current) return;
@@ -84,7 +84,7 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
   return (
     <div className={editing ? 'showcase-board' : 'showcase-board idle'} onPointerDownCapture={takeOver}
       onWheelCapture={takeOver} onKeyDownCapture={takeOver}>
-      <div className="home-intro" ref={intro} aria-hidden={editing}>
+      <div className="home-intro" ref={intro}>
         <h1>Think <em>together.<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden><path d="M5 15 Q120 -3 294 10 M58 17 Q160 6 242 15" /></svg></em></h1>
         <p>A whiteboard for you and your AI. <span className="desktop-hint">Drag a note to try it.</span><span className="touch-hint">Hold a note to move it.</span></p>
       </div>

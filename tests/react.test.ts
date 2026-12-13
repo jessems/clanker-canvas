@@ -322,8 +322,26 @@ it('keeps the full-screen homepage draggable through the floating heading', asyn
   });
   drag(note, 'pointerdown', 230);
   expect(canvas.classList.contains('idle')).toBe(false);
-  expect(canvas.querySelector('.home-intro')?.getAttribute('aria-hidden')).toBe('true');
+  expect(canvas.querySelector('.home-intro')?.hasAttribute('aria-hidden')).toBe(false);
   drag(window, 'pointermove', 55);
   drag(window, 'pointerup', 55);
   expect(note.style.transform).toMatch(/translate3d\([^,]+, -\d+px/);
+});
+
+it.each(['canvas', 'note'])('keeps the homepage title when double-clicking a %s', async target => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
+  await act(async () => root.render(h(Showcase, { darkMode: false })));
+  const element = host.querySelector(target === 'note' ? '[data-note-id]' : '.whiteboard-viewport > div')!;
+  for (let i = 0; i < 2; i++) {
+    for (const type of ['pointerdown', 'pointerup']) {
+      act(() => element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerType: 'mouse', pointerId: 1, button: 0, clientX: 320, clientY: 250,
+      })));
+    }
+  }
+  act(() => element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 320, clientY: 250 })));
+  expect(host.querySelector('[contenteditable]')).toBeTruthy();
+  const title = host.querySelector('h1')!;
+  expect(title.textContent).toBe('Think together.');
+  expect(title.closest('[aria-hidden="true"], [hidden]')).toBeNull();
 });

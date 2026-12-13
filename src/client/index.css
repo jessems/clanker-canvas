@@ -83,7 +83,6 @@
 
 .home-intro {
   position:absolute;
-  z-index:10;
   top:calc(max(12px, env(safe-area-inset-top)) + 50px + clamp(12px, 3.6vh, 54px));
   inset-inline:0;
   padding-inline:10px;
@@ -91,10 +90,11 @@
   pointer-events:none;
   user-select:none;
   --marker:#6542d5;
-  transition:opacity 180ms ease;
 }
 .dark .home-intro { --marker:#b7a2ff; }
-.home-intro[aria-hidden="true"] { opacity:0; }
+/* Keep the title behind the notes, even while editing over it. */
+.showcase-board .clanker-canvas-root { position:relative; }
+.showcase-board .whiteboard-viewport > div:first-child { background-color:transparent !important; }
 .home-intro h1 {
   font: 800 clamp(38px, min(7.1vw, 9vh), 100px)/1.08 'Plus Jakarta Sans', sans-serif;
   letter-spacing: -.068em;
