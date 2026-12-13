@@ -37,6 +37,24 @@ describe('layoutConstellation', () => {
     });
   }
 
+  it('places journeys left to right in separate rows with a distinct color per journey', () => {
+    const [start, finish, otherStart, otherFinish] = layoutConstellation([
+      { text: 'Enter email', group: 'Guest' },
+      { text: 'Sign in', group: 'Member' },
+      { text: 'Enter address', group: 'Guest' },
+      { text: 'Choose saved address', group: 'Member' },
+    ], 'flow');
+    expect([start.text, finish.text]).toEqual(['Enter email', 'Enter address']);
+    expect([otherStart.text, otherFinish.text]).toEqual(['Sign in', 'Choose saved address']);
+    for (const [first, last] of [[start, finish], [otherStart, otherFinish]]) {
+      expect(last.x).toBeGreaterThan(first.x);
+      expect(last.y).toBe(first.y);
+      expect(last.color).toBe(first.color);
+    }
+    expect(otherStart.y).toBeGreaterThan(start.y);
+    expect(otherStart.color).not.toBe(start.color);
+  });
+
   it('produces 3 distinct spatial clusters matching groups in "clusters" mode', () => {
     const notes = layoutConstellation(sampleInputs, 'clusters');
     const spatial = detectSpatialClusters(notes);

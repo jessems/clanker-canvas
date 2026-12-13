@@ -1,6 +1,6 @@
 ---
 name: clanker-canvas
-description: Use Clanker Canvas MCP tools to brainstorm visually, interpret edits on a shared sticky-note board, or facilitate affinity mapping, retrospectives and card sorting. Use when the user mentions Clanker Canvas, shares a clankercanvas.com board or requests one of these exercises on a connected whiteboard.
+description: Use Clanker Canvas MCP tools to brainstorm visually, map user journeys and flows, interpret edits on a shared sticky-note board, or facilitate affinity mapping, retrospectives and card sorting. Use when the user mentions Clanker Canvas, shares a clankercanvas.com board or requests one of these exercises on a connected whiteboard.
 ---
 
 # Clanker Canvas
@@ -14,7 +14,9 @@ description: Use Clanker Canvas MCP tools to brainstorm visually, interpret edit
 
 ## Layouts
 
-Use `grid` for neutral sorting, `columns` for comparisons or retrospectives, `clusters` for established themes, `flow` for sequences, `radial` for a central question (first note) and its branches, and `freeform` for explicit coordinates.
+Default to `flow` for user journeys and flows. Lay out steps horizontally from left to right in sequence. Give each journey its own row and a distinct, consistent color. When creating notes, use one `group` per journey, even for a single journey. Omit `color` to let the layout assign a color per group. When adding steps, match the row and color of the existing journey.
+
+Use `grid` for neutral sorting, `columns` for comparisons or retrospectives, `clusters` for established themes, `radial` for a central question (first note) and its branches, and `freeform` for explicit coordinates.
 
 ## Connecting
 

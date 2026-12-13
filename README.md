@@ -47,6 +47,8 @@ The skill files are the source for the server instructions and workshop prompts.
 
 ## MCP Tools
 
+For user journeys, agents default to `flow`. Steps run left to right in a horizontal row. To compare multiple journeys, give each its own `group` and list the steps in order. Leave `color` unset on new notes for a distinct color per row. The seven-color palette repeats after seven journeys. Arranging existing notes preserves their colors.
+
 | Tool | Purpose |
 | --- | --- |
 | `create_board` | Create a new live whiteboard with optional title, initial sticky notes, and constellation layout (`clusters`, `columns`, `grid`, `flow`, `radial`, `freeform`). |

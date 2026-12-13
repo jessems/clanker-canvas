@@ -24,6 +24,8 @@ describe('local board MCP tools', () => {
   it('exposes only board-scoped tools without boardId', async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
+    expect(client.getInstructions()).toContain('Default to `flow` for user journeys');
+    expect(client.getInstructions()).toContain('a distinct, consistent color');
     expect(tools.map((t) => t.name).sort()).toEqual(['arrange_notes', 'get_board', 'mutate_notes', 'set_board']);
     for (const tool of tools) {
       expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('boardId');

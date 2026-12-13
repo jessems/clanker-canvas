@@ -26,7 +26,7 @@ const LayoutNoteInputSchema = z.object({
   id: z.string().min(1).max(64).optional().describe('Optional stable note ID to preserve across replacements'),
   text: NoteTextSchema,
   color: NoteColorSchema.optional().describe('Sticky note color: yellow, coral, sky, mint, peach, lavender, or sand'),
-  group: z.string().max(64).optional().describe('Group for clusters, columns or flow. Add a heading note if the group needs a visible label.'),
+  group: z.string().max(64).optional().describe('Group for clusters, columns or flow. For flow, give every step in the same journey the same group name. Add a heading note if the group needs a visible label.'),
   x: z.number().finite().optional().describe('Optional explicit X coordinate (used in freeform layout)'),
   y: z.number().finite().optional().describe('Optional explicit Y coordinate (used in freeform layout)'),
   width: z.number().finite().optional().describe('Optional note width in pixels (150-640, default 220)'),
@@ -97,7 +97,7 @@ const arrangeSchema = {
   groups: z
     .record(z.string(), z.array(z.string()))
     .optional()
-    .describe('Optional mapping of group name -> array of note IDs to cluster/column together'),
+    .describe('Map group names to note IDs. For flow, use one group per journey. Arranging preserves existing colors.'),
 };
 
 const descriptions = {
