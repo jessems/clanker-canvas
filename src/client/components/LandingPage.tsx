@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Clock, Copy, Moon, Plus, Sun, Terminal, X } from 'lucide-react';
-import { NOTE_PALETTE } from '@clanker-canvas/react';
+import { Check, Clock, Copy, Moon, Plus, Sun, Terminal, X } from 'lucide-react';
+import { Showcase } from './Showcase.js';
 import { forgetBoard, formatRelativeTime, loadRecentBoards, type RecentBoard } from '../recentBoards.js';
 
 interface LandingPageProps {
@@ -16,6 +16,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onToggleDarkMode,
   onOpenBoard,
 }) => {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const [panel, setPanel] = useState<'recent' | 'connect'>('connect');
+  const open = (next: typeof panel) => { setPanel(next); dialog.current?.showModal(); };
+  const [createFailed, setCreateFailed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [recentBoards, setRecentBoards] = useState<RecentBoard[]>(() => loadRecentBoards());
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -69,6 +73,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const handleCreateBoard = async () => {
     if (creating) return;
+    setCreateFailed(false);
     setCreating(true);
     try {
       const res = await fetch('/api/boards', {
@@ -80,6 +85,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       const data = (await res.json()) as { id: string };
       onOpenBoard(data.id);
     } catch {
+      setCreateFailed(true);
       setCreating(false);
     }
   };
@@ -94,80 +100,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   };
 
-  const previewNotes = [
-    {
-      text: '1. Agent lays out initial UX post-its on a live link',
-      color: 'yellow' as const,
-      rotate: '-1.5deg',
-    },
-    {
-      text: '2. You rearrange, cluster, edit & delete on the canvas',
-      color: 'sky' as const,
-      rotate: '1.2deg',
-    },
-    {
-      text: '3. Just keep chatting — your agent reads the changes every turn',
-      color: 'mint' as const,
-      rotate: '-0.8deg',
-    },
-  ];
-
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--canvas-bg)',
-        backgroundImage: 'radial-gradient(circle, var(--canvas-dot) 1.15px, transparent 1.15px)',
-        backgroundSize: '24px 24px',
-      }}
-      className="flex min-h-full flex-col"
-    >
-      {/* Top nav */}
-      <header className="mx-auto flex w-full max-w-4xl items-center justify-between px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 sm:px-6 sm:py-5">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-block h-5 w-5 rounded-[4px] border border-amber-600/60 bg-amber-300 shadow-xs" />
-          <span className="font-display text-[16px] font-bold tracking-tight text-[var(--ink-primary)]">
-            Clanker Canvas
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleDarkMode}
-          title={darkMode ? 'Switch to light studio' : 'Switch to dark studio'}
-          className="studio-panel flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)] sm:h-9 sm:w-9"
-        >
-          {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    <div className="home">
+      <header className="home-nav">
+        <div className="brand"><img src="/favicon.svg" alt="" width="30" height="30"/>Clanker Canvas</div>
+        {recentBoards.length > 0 && <button onClick={() => open('recent')} aria-label="Recent boards"><Clock/><span>Recent</span></button>}
+        <button onClick={() => open('connect')} aria-label="Connect your AI"><Terminal/><span>Connect AI</span></button>
+        <button onClick={onToggleDarkMode} aria-label="Toggle dark mode">{darkMode ? <Sun/> : <Moon/>}</button>
+        <button className="new-board" disabled={creating} onClick={handleCreateBoard}>
+          <Plus/>{creating ? 'Creating…' : 'New board'}
         </button>
       </header>
-
-      {/* Main studio hero */}
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 pt-3 pb-[max(3rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-4 sm:pb-16">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-3xl leading-[1.12] font-bold tracking-tight text-[var(--ink-primary)] sm:text-5xl">
-            Sticky-note whiteboards connected to your AI session.
-          </h1>
-          <p className="mt-3.5 text-[15px] leading-relaxed text-[var(--ink-secondary)] sm:mt-4 sm:text-[16px]">
-            Let your agent arrange ideas into a live constellation on a shareable URL. Move post-its around, rewrite, add, or cut—your agent{' '}
-            <span className="font-semibold text-[var(--ink-primary)]">picks up every change</span> with your next message. No send button.
-          </p>
-
-          <div className="mt-6 flex flex-col items-stretch gap-3 sm:mt-7 sm:flex-row sm:flex-wrap sm:items-center">
-            <button
-              type="button"
-              disabled={creating}
-              onClick={handleCreateBoard}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-[15px] font-semibold text-[var(--accent-primary-ink)] shadow-sm transition hover:bg-[var(--accent-primary-hover)] active:scale-[0.99] disabled:opacity-60 sm:h-11 sm:text-[14.5px]"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{creating ? 'Creating board…' : 'New Board'}</span>
-              <ArrowRight className="h-4 w-4 opacity-75" />
-            </button>
-            <span className="text-center text-[13px] text-[var(--ink-muted)] sm:text-left">
-              No login required · Instant capability link
-            </span>
-          </div>
+      <main className="home-main">
+        <div className="home-intro">
+          <h1>Think <em>together.<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden><path d="M5 15 Q120 -3 294 10 M58 17 Q160 6 242 15" /></svg></em></h1>
+          <p>A whiteboard for you and your AI. <span className="desktop-hint">Drag a note to try it.</span><span className="touch-hint">Hold a note to move it.</span></p>
         </div>
-
+        {createFailed && <p role="alert" className="text-center">Couldn’t create a board. Check your connection and try again.</p>}
+        <Showcase darkMode={darkMode}/>
+      </main>
+      <dialog className="home-dialog" ref={dialog} aria-label={panel === 'recent' ? 'Recent boards' : 'Connect AI'}
+        onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
+        <div className="p-4 sm:p-6">
+          <button aria-label="Close" className="float-right p-1" onClick={() => dialog.current?.close()}><X size={18}/></button>
+          {panel === 'recent' ? <>
         {/* Boards this browser opened before */}
         {recentBoards.length > 0 && (
           <section className="mt-8 sm:mt-10" aria-label="Recent boards">
@@ -220,33 +176,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </section>
         )}
 
-        {/* Tactile 3-note visual flow */}
-        <div className="mt-8 grid grid-cols-1 gap-3.5 sm:mt-10 sm:grid-cols-3 sm:gap-4">
-          {previewNotes.map((item) => {
-            const c = NOTE_PALETTE[item.color];
-            return (
-              <div
-                key={item.text}
-                style={{
-                  backgroundColor: darkMode ? c.darkBg : c.lightBg,
-                  borderColor: darkMode ? c.darkBorder : c.lightBorder,
-                  color: darkMode ? c.darkText : c.lightText,
-                  transform: `rotate(${item.rotate})`,
-                }}
-                className="sticky-note-shadow relative min-h-[96px] rounded-[6px] border p-4 text-[14px] leading-[1.48] font-medium transition-transform duration-200 hover:rotate-0 sm:min-h-[118px]"
-              >
-                {item.text}
-                <div
-                  style={{
-                    background: `linear-gradient(135deg, ${darkMode ? c.darkFold : c.lightFold} 0%, ${darkMode ? c.darkFold : c.lightFold} 50%, transparent 50%)`,
-                  }}
-                  className="absolute right-0 bottom-0 h-4 w-4 rounded-br-[5px] opacity-80"
-                />
-              </div>
-            );
-          })}
-        </div>
-
+          </> : <>
+          <h2 className="font-display text-xl font-bold">Connect your AI</h2>
+          <p className="mt-2 text-sm">Add this MCP server to your agent, then ask it to create a board or give it your board link.</p>
         {/* 1-click MCP setup card */}
         <section className="studio-panel mt-8 overflow-hidden rounded-2xl sm:mt-10">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-border)] px-3.5 py-3 sm:px-4">
@@ -300,7 +232,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </pre>
           </div>
         </section>
-      </main>
+          </>}
+        </div>
+      </dialog>
     </div>
   );
 };

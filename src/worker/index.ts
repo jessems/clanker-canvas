@@ -50,6 +50,18 @@ export default {
       return jsonResponse({ ok: true, service: 'clanker-canvas' });
     }
 
+    if (pathname === '/api/showcase') {
+      if (request.method !== 'GET') return new Response(null, { status: 405 });
+      const id = env.SHOWCASE_BOARD_ID;
+      if (!id) return jsonResponse(null);
+      const data = await env.BOARDS.get(env.BOARDS.idFromName(id)).showcase();
+      // Redact even if an editor accidentally pasted the private link into a note.
+      const body = JSON.stringify(data).replaceAll(id, '[private]');
+      return new Response(body, { headers: {
+        'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+      } });
+    }
+
     // Remote MCP endpoint
     if (pathname === '/mcp' || pathname === '/mcp/') {
       if (!isAuthorizedMcpRequest(request, env)) {

@@ -233,7 +233,33 @@ export class BoardDO extends DurableObject<Env> {
       );
     }
     const meta = this.getMetaRow()!;
+    if (meta.id === this.env.SHOWCASE_BOARD_ID) {
+      this.ensureReplay();
+      const notes = this.readNotes();
+      // Bound replay size even if a bot replaces the board with a very large batch.
+      if (notes.length <= 40 && notes.reduce((n, note) => n + note.text.length, 0) <= 16000) {
+        this.sql.exec('INSERT INTO replay VALUES (?, ?)', meta.revision, JSON.stringify(notes));
+        this.sql.exec('DELETE FROM replay WHERE revision <= ?', meta.revision - 8);
+      } else {
+        this.sql.exec('DELETE FROM replay');
+      }
+    }
     return { revision: meta.revision, updatedAt: meta.updated_at };
+  }
+
+  private ensureReplay() {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS replay (revision INTEGER PRIMARY KEY, notes TEXT NOT NULL)');
+  }
+
+  // Public projection only. Never expose the edit capability, handoffs or agent cursor.
+  async showcase() {
+    const meta = this.getMetaRow();
+    if (!meta || meta.id !== this.env.SHOWCASE_BOARD_ID) return null;
+    this.ensureReplay();
+    const frames = this.sql.exec<{ notes: string }>('SELECT notes FROM replay ORDER BY revision')
+      .toArray().map(row => JSON.parse(row.notes) as StickyNote[]);
+    if (!frames.length) frames.push(this.readNotes());
+    return { title: meta.title, revision: meta.revision, updatedAt: meta.updated_at, frames };
   }
 
   private broadcast(message: ServerMessage, exclude?: WebSocket): void {

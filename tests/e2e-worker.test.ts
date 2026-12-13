@@ -108,7 +108,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
       'npx',
       // Links must point at the local server, not the production domain. (With custom-domain routes
       // configured, wrangler dev rewrites the request host, so the origin can't be derived from it.)
-      ['wrangler', 'dev', '--port', String(PORT), '--local', '--inspector-port', '0', '--var', `PUBLIC_URL:${BASE_URL}`],
+      ['wrangler', 'dev', '--port', String(PORT), '--local', '--inspector-port', '0', '--var', `PUBLIC_URL:${BASE_URL}`, '--var', 'SHOWCASE_BOARD_ID:demoOnly'],
       {
         cwd: process.cwd(),
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -160,6 +160,22 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     const slugRes = await fetch(`${BASE_URL}/${created.id}`);
     expect(slugRes.status).toBe(200);
     expect(await slugRes.text()).toContain('<div id="root"></div>');
+  });
+
+  it('publishes only the designated board and its last eight frames without the edit link', async () => {
+    const read = () => fetch(BASE_URL + '/api/showcase').then(r => r.json());
+    const mutate = async (boardId: string, params: object) => {
+      const result = await mcpClient.callTool({ name: 'mutate_notes', arguments: { boardId, ...params } });
+      expect(result.isError).toBeFalsy();
+    };
+    await mcpClient.callTool({ name: 'set_board', arguments: { boardId: 'demoOnly', title: 'Cafe',
+      notes: [{ id: 'menu', text: 'Coffee' }] } });
+    for (let x = 1; x <= 9; x++) await mutate('demoOnly', { update: [{ id: 'menu', x }] });
+    await mutate('otherBoard', { add: [{ text: 'Hidden note' }] });
+    const data = await read() as { frames: { id: string; x: number }[][] };
+    expect(data.frames.map(frame => frame.find(n => n.id === 'menu')?.x)).toEqual([2,3,4,5,6,7,8,9]);
+    expect(JSON.stringify(data)).not.toMatch(/demoOnly|Hidden note|baseline|boardId/);
+    expect((await fetch(BASE_URL + '/api/showcase', { method: 'POST' })).status).toBe(405);
   });
 
   it('registers all 6 MCP tools', async () => {

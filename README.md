@@ -10,6 +10,10 @@ Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a boa
 
 **Board links grant edit access.** Anyone with a hosted board URL can read and change its contents. Keep private board URLs out of issues and screenshots. For local-only use, embed the React component or use the file-backed example below.
 
+## Homepage demo
+
+The homepage replays recent edits on a dedicated board. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the public replay](docs/homepage.md).
+
 ## Run a workshop
 
 Connect to the hosted or local MCP server and ask “Guide me through a retrospective of our last release. Let me add the observations.” The server gives the agent [collaboration and layout guidance](skills/clanker-canvas/SKILL.md) when it connects. No skill installation is required for this.

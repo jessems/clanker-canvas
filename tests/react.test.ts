@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBoard } from '@clanker-canvas/core';
 import { Whiteboard, useBoardState, useWhiteboard } from '@clanker-canvas/react';
+import { Showcase } from '../src/client/components/Showcase.js';
 import { WhiteboardView } from '../src/client/components/WhiteboardView.js';
 
 let root: Root;
@@ -273,4 +274,28 @@ describe('board gestures', () => {
     expect(camera()).toBe(start);
     expect(board.getState().notes[0].x).toBeGreaterThan(before);
   });
+});
+
+it('replays public edits and stops replacing notes when a visitor takes over', async () => {
+  vi.useFakeTimers();
+  try {
+    const note = createBoard({ initialNotes: [{ text: 'First', id: 'a' }] }).getState().notes[0];
+    const request = vi.fn(async () => ({ ok: true, json: async () => ({
+      title: 'Coffee lab', revision: 5, updatedAt: Date.now(),
+      frames: [[note], [{ ...note, text: 'Second', x: 400 }]],
+    }) }));
+    vi.stubGlobal('fetch', request);
+    await act(async () => root.render(h(Showcase, { darkMode: false })));
+    expect(host.textContent).toContain('Second');
+    act(() => vi.advanceTimersByTime(3200));
+    expect(host.textContent).toContain('First');
+    act(() => host.querySelector<HTMLButtonElement>('button[title^="Add sticky"]')!.click());
+    expect(host.textContent).toContain('Your local copy');
+    act(() => vi.advanceTimersByTime(18000));
+    expect(host.querySelectorAll('[data-note-id]')).toHaveLength(2);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe('/api/showcase');
+  } finally {
+    vi.useRealTimers();
+  }
 });

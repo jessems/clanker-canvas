@@ -79,7 +79,7 @@ export const StickyNoteCard: React.FC<StickyNoteCardProps> = ({
         onStartEdit(note.id);
       }}
       style={{
-        transform: `translate3d(${note.x}px, ${note.y}px, 0)`,
+        transform: `translate3d(${note.x}px, ${note.y}px, 0) rotate(var(--tilt, 0deg))`,
         width: note.width,
         height: note.height,
         zIndex: isDragging ? 9999 : note.zIndex,

@@ -5,6 +5,7 @@ export interface Env {
   ASSETS: Fetcher;
   MCP_AUTH_TOKEN?: string;
   PUBLIC_URL?: string;
+  SHOWCASE_BOARD_ID?: string;
 }
 
 export function getPublicOrigin(request: Request, env: Env): string {
