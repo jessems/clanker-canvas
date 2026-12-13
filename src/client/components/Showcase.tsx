@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LayoutNoteInput, StickyNote } from '@clanker-canvas/core';
 import { Whiteboard, useWhiteboard } from '@clanker-canvas/react';
 
@@ -21,11 +21,33 @@ const sample: LayoutNoteInput[] = [
 export function Showcase({ darkMode }: { darkMode: boolean }) {
   const board = useWhiteboard({ title: 'A café for night owls', initialNotes: sample });
   const local = useRef(false);
-  const [fitKey, setFitKey] = useState(0);
+  const intro = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState<Set<string>>();
+  const [fitKey, setFitKey] = useState(0);
+  const [inset, setInset] = useState<number>();
+
+  // Position the opening view below the floating headline without clipping the canvas.
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (local.current || !intro.current) return;
+      const bottom = intro.current.getBoundingClientRect().bottom;
+      setInset(bottom ? Math.ceil(bottom) + 28 : undefined);
+      setFitKey(key => key + 1);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(intro.current!);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
 
   function takeOver() {
     local.current = true;
+    setEditing(true);
     setMoving(undefined);
   }
 
@@ -42,7 +64,7 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
           if (!response.ok) throw Error();
           const next: Snapshot | null = await response.json();
           if (next?.notes && !controller.signal.aborted && !local.current && next.revision !== lastRevision) {
-            if (lastRevision === undefined) setFitKey(1);
+            if (lastRevision === undefined) setFitKey(key => key + 1);
             else if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
               setMoving(new Set(next.notes.map(n => n.id)));
             }
@@ -60,9 +82,13 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
   }, [board]);
 
   return (
-    <div className="showcase-board" onPointerDownCapture={takeOver}
+    <div className={editing ? 'showcase-board' : 'showcase-board idle'} onPointerDownCapture={takeOver}
       onWheelCapture={takeOver} onKeyDownCapture={takeOver}>
-      <Whiteboard board={board} darkMode={darkMode} fitKey={fitKey} animatingIds={moving}/>
+      <div className="home-intro" ref={intro} aria-hidden={editing}>
+        <h1>Think <em>together.<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden><path d="M5 15 Q120 -3 294 10 M58 17 Q160 6 242 15" /></svg></em></h1>
+        <p>A whiteboard for you and your AI. <span className="desktop-hint">Drag a note to try it.</span><span className="touch-hint">Hold a note to move it.</span></p>
+      </div>
+      <Whiteboard board={board} fitTopInset={inset} darkMode={darkMode} fitKey={fitKey} animatingIds={moving}/>
     </div>
   );
 }

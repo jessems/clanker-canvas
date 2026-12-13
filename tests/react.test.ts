@@ -303,14 +303,17 @@ it('shows only current homepage notes and protects local edits from incoming cha
   }
 });
 
-it('keeps the homepage canvas draggable into the former heading area', async () => {
+it('keeps the full-screen homepage draggable through the floating heading', async () => {
   const { LandingPage } = await import('../src/client/components/LandingPage.js');
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 800));
   await act(async () => root.render(h(LandingPage, {
     darkMode: false, onToggleDarkMode: vi.fn(), onOpenBoard: vi.fn(),
   })));
-  expect(host.querySelector('main')!.children).toHaveLength(1);
+  const canvas = host.querySelector('main > .showcase-board')!;
+  expect(canvas.classList.contains('idle')).toBe(true);
+  expect(canvas.querySelector('h1')?.textContent).toBe('Think together.');
+  expect(canvas.querySelector('.whiteboard-viewport')).toBeTruthy();
   const note = host.querySelector<HTMLElement>('[data-note-id="music"]')!;
   const drag = (target: EventTarget, type: string, clientY: number) => act(() => {
     target.dispatchEvent(new PointerEvent(type, {
@@ -318,6 +321,8 @@ it('keeps the homepage canvas draggable into the former heading area', async () 
     }));
   });
   drag(note, 'pointerdown', 230);
+  expect(canvas.classList.contains('idle')).toBe(false);
+  expect(canvas.querySelector('.home-intro')?.getAttribute('aria-hidden')).toBe('true');
   drag(window, 'pointermove', 55);
   drag(window, 'pointerup', 55);
   expect(note.style.transform).toMatch(/translate3d\([^,]+, -\d+px/);

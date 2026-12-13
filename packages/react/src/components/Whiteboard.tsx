@@ -65,6 +65,8 @@ export interface WhiteboardProps extends BoardOptions {
   animatingIds?: ReadonlySet<string>;
   highlightedIds?: ReadonlySet<string>;
   fitKey?: number;
+  /** Screen space to leave above notes on auto-fit. The canvas still fills its container. */
+  fitTopInset?: number;
   emptyHint?: string;
   style?: React.CSSProperties;
   className?: string;
@@ -85,7 +87,7 @@ function LocalWhiteboard(props: WhiteboardProps) {
 
 function Editor({
   board: editor, onChange, darkMode = false, cameraStorageKey,
-  animatingIds, highlightedIds, fitKey = 0, emptyHint, style, className,
+  animatingIds, highlightedIds, fitKey = 0, fitTopInset, emptyHint, style, className,
 }: WhiteboardProps & { board: CanvasBoard }) {
   const board = useBoardState(editor);
   const { canUndo, canRedo, pushHistory, createNote, updateNote, batchUpdateNotes,
@@ -133,7 +135,7 @@ function Editor({
   const activeGestureCancelRef = useRef<(() => void) | null>(null);
   const lastCanvasTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
-  const fitViewToNotes = useCallback((notes: StickyNote[]) => {
+  const fitViewToNotes = useCallback((notes: StickyNote[], topInset?: number) => {
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -155,11 +157,12 @@ function Editor({
 
     const compact = rect.width < 640;
     const padX = compact ? 24 : 110;
-    const padY = compact ? 92 : 120;
+    const top = topInset ?? (compact ? 92 : 120);
+    const bottom = topInset === undefined ? top : 92;
     const contentW = Math.max(220, maxX - minX);
     const contentH = Math.max(160, maxY - minY);
     const availW = Math.max(160, rect.width - padX * 2);
-    const availH = Math.max(180, rect.height - padY * 2);
+    const availH = Math.max(topInset === undefined ? 180 : 120, rect.height - top - bottom);
 
     const zoom = Math.min(1.1, Math.max(MIN_ZOOM, Math.min(availW / contentW, availH / contentH)));
     const centerX = (minX + maxX) / 2;
@@ -167,7 +170,7 @@ function Editor({
 
     setCamera({
       x: rect.width / 2 - centerX * zoom,
-      y: rect.height / 2 - centerY * zoom,
+      y: (rect.height + top - bottom) / 2 - centerY * zoom,
       zoom,
     });
   }, []);
@@ -214,8 +217,8 @@ function Editor({
   }, [camera, cameraStorageKey]);
 
   useLayoutEffect(() => {
-    if (!restoredCameraRef.current || fitKey > 0) fitViewToNotes(editor.getState().notes);
-  }, [editor, fitKey, fitViewToNotes]);
+    if (!restoredCameraRef.current || fitKey > 0) fitViewToNotes(editor.getState().notes, fitTopInset);
+  }, [editor, fitKey, fitTopInset, fitViewToNotes]);
 
   useEffect(() => () => activeGestureCancelRef.current?.(), [editor]);
 
