@@ -6,6 +6,7 @@ import { NoteTextEditor } from './NoteText.js';
 
 interface MobileNoteEditorProps {
   note: StickyNote;
+  historyControls: React.ReactNode;
   darkMode: boolean;
   onTextChange: (id: string, text: string) => void;
   onColorChange: (id: string, color: NoteColor) => void;
@@ -15,6 +16,7 @@ interface MobileNoteEditorProps {
 
 export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
   note,
+  historyControls,
   darkMode,
   onTextChange,
   onColorChange,
@@ -37,7 +39,7 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
           onDone();
         }
       }}
-      className="absolute inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-[2px]"
+      className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/35 px-3 pt-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] pb-3 backdrop-blur-[2px]"
     >
       <div
         style={{
@@ -45,8 +47,20 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
           borderColor: border,
           color: ink,
         }}
-        className="sticky-note-shadow-lifted mt-2 flex w-full max-w-md flex-col overflow-hidden rounded-2xl border"
+        className="sticky-note-shadow-lifted flex w-full max-w-md flex-col overflow-hidden rounded-2xl border"
       >
+        <div className="flex shrink-0 items-center justify-between border-b border-black/10 px-2 py-1 dark:border-white/10">
+          {historyControls}
+          <button
+            type="button"
+            onClick={onDone}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-black/85 px-4 text-[14px] font-semibold text-white transition active:scale-[0.98] dark:bg-white/90 dark:text-stone-950"
+          >
+            <Check className="h-4 w-4" />
+            <span>Done</span>
+          </button>
+        </div>
+
         {/* Textarea uses 16px font to prevent iOS Safari auto-zoom */}
         <div className="p-4 pb-2">
           <NoteTextEditor
@@ -56,7 +70,7 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
             onDone={onDone}
             placeholder="Write a thought…"
             style={{ color: ink }}
-            className="relative min-h-[132px] w-full font-note text-[16px] leading-[1.5] font-medium"
+            className="relative max-h-[35dvh] min-h-[108px] w-full overflow-y-auto font-note text-[16px] leading-[1.5] font-medium"
           />
         </div>
 
@@ -90,15 +104,6 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
           >
             <Trash2 className="h-4 w-4" />
             <span>Delete</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onDone}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-black/85 px-4 text-[14px] font-semibold text-white transition active:scale-[0.98] dark:bg-white/90 dark:text-stone-950"
-          >
-            <Check className="h-4 w-4" />
-            <span>Done</span>
           </button>
         </div>
       </div>

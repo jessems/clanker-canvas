@@ -28,6 +28,7 @@ import {
 } from '@clanker-canvas/core';
 import { useBoardState, useWhiteboard } from '../hooks.js';
 import { NOTE_PALETTE } from '../palette.js';
+import { MobileHistory } from './MobileHistory.js';
 import { MobileNoteEditor } from './MobileNoteEditor.js';
 import { StickyNoteCard } from './StickyNoteCard.js';
 
@@ -218,6 +219,16 @@ function Editor({
   useEffect(() => () => activeGestureCancelRef.current?.(), [editor]);
 
   const notes = board.notes;
+  // Undo can remove the selected note, including one still open for editing.
+  useLayoutEffect(() => {
+    if (!editingNoteId && !selectedIds.size) return;
+    const ids = new Set(notes.map(note => note.id));
+    if (editingNoteId && !ids.has(editingNoteId)) setEditingNoteId(null);
+    if (Array.from(selectedIds).some(id => !ids.has(id))) {
+      setSelectedIds(new Set(Array.from(selectedIds).filter(id => ids.has(id))));
+    }
+  }, [notes, editingNoteId, selectedIds]);
+
   const notesRef = useRef<StickyNote[]>(notes);
   notesRef.current = notes;
 
@@ -963,6 +974,16 @@ function Editor({
     setEditingNoteId(null);
   }, []);
 
+  // Typing after a history action starts a new edit, even with the sheet open.
+  const mobileHistory = (
+    <MobileHistory
+      canUndo={canUndo}
+      canRedo={canRedo}
+      undo={() => { textHistoryRecordedRef.current = null; undo(); }}
+      redo={() => { textHistoryRecordedRef.current = null; redo(); }}
+    />
+  );
+
   const handleColorSwatchClick = useCallback(
     (color: NoteColor) => {
       setActiveColor(color);
@@ -1182,7 +1203,10 @@ function Editor({
         </div>
 
         {/* Mobile Floating Bottom Dock (< 640px) — single-row, thumb-sized controls */}
-        <footer className="pointer-events-none absolute right-3 bottom-[max(0.875rem,env(safe-area-inset-bottom))] left-3 z-40 flex flex-col items-center gap-2 @min-[640px]:hidden">
+        <footer
+          hidden={isMobile && !!editingNote}
+          className="pointer-events-none absolute right-2 bottom-[max(0.875rem,env(safe-area-inset-bottom))] left-2 z-40 flex flex-col items-center gap-2 @min-[640px]:hidden"
+        >
           {/* Popover color swatch strip */}
           {showMobileColors && (
             <div className="studio-panel pointer-events-auto flex items-center gap-2 rounded-2xl px-3 py-2">
@@ -1204,67 +1228,22 @@ function Editor({
             </div>
           )}
 
-          {selectedIds.size > 0 ? (
-            /* Contextual mobile bar when note(s) are selected */
-            <div className="studio-panel pointer-events-auto flex items-center gap-1 rounded-2xl px-2 py-1.5">
-              {singleSelectedNote && (
-                <button
-                  type="button"
-                  onClick={() => setEditingNoteId(singleSelectedNote.id)}
-                  className="flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3.5 text-[13.5px] font-semibold text-[var(--accent-primary-ink)] active:scale-[0.98]"
-                >
-                  <Pencil className="h-4 w-4" />
-                  <span>Edit</span>
-                </button>
-              )}
+          <div className="studio-panel pointer-events-auto flex max-w-full items-center rounded-2xl p-1">
+            {mobileHistory}
+            <div className="mx-1 h-5 w-px shrink-0 bg-[var(--surface-border)]" />
 
+            {singleSelectedNote && (
               <button
                 type="button"
-                onClick={() => setShowMobileColors((v) => !v)}
-                aria-label="Change note color"
-                className="flex h-10 w-10 items-center justify-center rounded-xl active:bg-black/5 dark:active:bg-white/10"
+                onClick={() => setEditingNoteId(singleSelectedNote.id)}
+                aria-label="Edit note"
+                className="flex h-11 w-11 items-center justify-center gap-1 rounded-xl bg-[var(--accent-primary)] text-[13px] font-semibold text-[var(--accent-primary-ink)] active:scale-[0.98] @min-[420px]:w-[72px]"
               >
-                <span
-                  style={{ backgroundColor: NOTE_PALETTE[currentDotColor].swatch }}
-                  className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
-                />
+                <Pencil className="h-4 w-4" />
+                <span className="hidden @min-[420px]:inline">Edit</span>
               </button>
-
-              <button
-                type="button"
-                onClick={duplicateSelected}
-                aria-label="Duplicate selected"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
-              >
-                <CopyPlus className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  deleteNotes(Array.from(selectedIds));
-                  setSelectedIds(new Set());
-                }}
-                aria-label="Delete selected"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-rose-600 active:bg-rose-500/10 dark:text-rose-400"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-
-              <div className="mx-0.5 h-5 w-px bg-[var(--surface-border)]" />
-
-              <button
-                type="button"
-                onClick={() => setSelectedIds(new Set())}
-                aria-label="Clear selection"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : (
-            /* Default compact mobile dock */
-            <div className="studio-panel pointer-events-auto flex items-center gap-1 rounded-2xl px-2 py-1.5">
+            )}
+            {selectedIds.size === 0 && (
               <button
                 type="button"
                 onClick={addNoteCenter}
@@ -1272,57 +1251,67 @@ function Editor({
                   backgroundColor: NOTE_PALETTE[activeColor].swatch,
                   color: NOTE_PALETTE[activeColor].lightText,
                 }}
-                className="flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-[13.5px] font-semibold shadow-xs transition active:scale-[0.98]"
+                className="flex h-11 items-center gap-1 rounded-xl px-3 text-[13.5px] font-semibold shadow-xs transition active:scale-[0.98]"
               >
                 <Plus className="h-4 w-4" />
                 <span>Note</span>
               </button>
+            )}
 
-              <button
-                type="button"
-                onClick={() => setShowMobileColors((v) => !v)}
-                aria-label="Pick default sticky note color"
-                className="flex h-10 w-10 items-center justify-center rounded-xl active:bg-black/5 dark:active:bg-white/10"
-              >
-                <span
-                  style={{ backgroundColor: NOTE_PALETTE[activeColor].swatch }}
-                  className="h-5 w-5 rounded-full border border-black/20 ring-1 ring-black/10"
-                />
-              </button>
+            <button
+              type="button"
+              onClick={() => setShowMobileColors(v => !v)}
+              aria-label={selectedIds.size ? 'Change note color' : 'Pick default sticky note color'}
+              aria-expanded={showMobileColors}
+              className="flex h-11 w-11 items-center justify-center rounded-xl active:bg-black/5 dark:active:bg-white/10"
+            >
+              <span
+                style={{ backgroundColor: NOTE_PALETTE[currentDotColor].swatch }}
+                className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
+              />
+            </button>
 
-              <div className="mx-0.5 h-5 w-px bg-[var(--surface-border)]" />
-
-              <button
-                type="button"
-                onClick={undo}
-                disabled={!canUndo}
-                aria-label="Undo"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 disabled:opacity-35 dark:active:bg-white/10"
-              >
-                <Undo2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={redo}
-                disabled={!canRedo}
-                aria-label="Redo"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 disabled:opacity-35 dark:active:bg-white/10"
-              >
-                <Redo2 className="h-4 w-4" />
-              </button>
-
-              <div className="mx-0.5 h-5 w-px bg-[var(--surface-border)]" />
-
+            {selectedIds.size > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={duplicateSelected}
+                  aria-label="Duplicate selected"
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
+                >
+                  <CopyPlus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteNotes(Array.from(selectedIds));
+                    setSelectedIds(new Set());
+                  }}
+                  aria-label="Delete selected"
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-rose-600 active:bg-rose-500/10 dark:text-rose-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  aria-label="Clear selection"
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 onClick={() => fitViewToNotes(notes)}
                 aria-label="Fit all notes"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
               >
                 <Maximize2 className="h-4 w-4" />
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </footer>
 
         {/* Desktop Bottom Floating Studio Toolbar (>= 640px) */}
@@ -1451,10 +1440,12 @@ function Editor({
         {/* Dedicated Mobile Note Editor Sheet (< 640px) */}
         {isMobile && editingNote && (
           <MobileNoteEditor
+            historyControls={mobileHistory}
             note={editingNote}
             darkMode={darkMode}
             onTextChange={(id, text) => handleTextChange(id, text)}
             onColorChange={(id, color) => {
+              textHistoryRecordedRef.current = null;
               updateNote(id, { color }, { recordHistory: true, persist: true });
             }}
             onDelete={(id) => {

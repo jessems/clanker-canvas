@@ -49,6 +49,57 @@ describe('React embed', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('keeps Undo available while editing and with a selection on mobile', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(375);
+    const board = createBoard();
+    act(() => root.render(h(Whiteboard, { board })));
+    const dock = host.querySelector('footer')!;
+    const dialog = () => host.querySelector('[role="dialog"]');
+    const button = (label: string) => {
+      const controls = dialog() ?? dock;
+      return Array.from(controls.querySelectorAll('button')).find(btn =>
+        (btn.getAttribute('aria-label') ?? btn.textContent?.trim()) === label
+      )!;
+    };
+    const tap = (label: string) => act(() => button(label).click());
+    const type = (text: string) => act(() => {
+      const input = dialog()!.querySelector('[contenteditable]')!;
+      input.textContent = text;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    });
+
+    expect(button('Undo').textContent).toBe('Undo');
+    expect(button('Undo').disabled).toBe(true);
+    tap('Note');
+    expect(dialog()).toBeTruthy();
+    type('First draft');
+    tap('Undo');
+    expect(board.getState().notes[0].text).toBe('');
+    tap('Redo');
+    expect(board.getState().notes[0].text).toBe('First draft');
+    type('Revised');
+    tap('Undo');
+    expect(board.getState().notes[0].text).toBe('First draft');
+    type('Second draft');
+    expect(button('Redo').disabled).toBe(true);
+    tap('Done');
+    expect(dialog()).toBeNull();
+    expect(button('Edit note')).toBeTruthy();
+    tap('Undo');
+    expect(board.getState().notes[0].text).toBe('First draft');
+    tap('Duplicate selected');
+    expect(board.getState().notes).toHaveLength(2);
+    tap('Undo');
+    expect(board.getState().notes).toHaveLength(1);
+    expect(button('Note')).toBeTruthy();
+    tap('Note');
+    tap('Undo');
+    expect(dialog()).toBeNull();
+    expect(button('Note')).toBeTruthy();
+    tap('Redo');
+    expect(board.getState().notes).toHaveLength(2);
+  });
+
   it('shares the controller with its host and confines shortcuts to one board', () => {
     const second = createBoard({ initialNotes: [{ id: 'b', text: 'Second' }] });
     function App() {
