@@ -19,100 +19,50 @@
   }
 }
 
-/* The home page is an editor with a small presentation header. */
-.home {
-  --marker: #6542d5;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px) center/24px 24px;
-}
-.dark .home { --marker: #b7a2ff; }
-.home-nav, .brand, .home-nav button, .showcase-strip, .showcase-strip button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* The editor owns the entire viewport, including the space between the controls. */
+.home { position:fixed; inset:0; }
+.home-main, .showcase-board { position:absolute; inset:0; }
+.home-nav, .home-tools, .brand, .home-nav button {
+  display:flex;
+  align-items:center;
+  gap:8px;
 }
 .home-nav {
-  padding: max(14px, env(safe-area-inset-top)) clamp(12px, 3.5vw, 64px) 14px;
-  background: var(--surface-panel);
-  border-bottom: 1px solid var(--surface-border);
+  pointer-events:none;
+  position:absolute;
+  inset:max(12px, env(safe-area-inset-top)) 16px auto;
+  z-index:45;
+  justify-content:space-between;
 }
+.home-tools {
+  pointer-events:auto;
+  border-radius:16px;
+  padding:4px;
+  gap:2px;
+}
+.home:has([data-note-id].cursor-grabbing) .home-nav { visibility:hidden; }
 .brand {
-  font: 800 19px 'Plus Jakarta Sans', sans-serif;
-  letter-spacing: -.8px;
-  margin-right: auto;
+  font:800 18px 'Plus Jakarta Sans', sans-serif;
+  letter-spacing:-.7px;
+  text-shadow:0 1px 4px var(--canvas-bg);
 }
-.brand img { transform: rotate(-8deg); }
-.home-nav button, .showcase-strip button {
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0 13px;
-  height: 40px;
-  border-radius: 12px;
-  white-space: nowrap;
+.brand img { transform:rotate(-8deg); }
+.home-nav button {
+  height:40px;
+  padding:0 12px;
+  font-size:14px;
+  font-weight:600;
+  border-radius:12px;
+  white-space:nowrap;
 }
-.home button { cursor: pointer; }
-.home-nav svg, .showcase-strip svg { width: 17px; height: 17px; }
-.home-nav button:hover, .showcase-strip button:hover { background: var(--surface-border); }
-.home-nav .new-board {
-  background: var(--ink-primary);
-  color: var(--canvas-bg);
-  padding: 0 18px;
-  box-shadow: 0 3px 0 #9e86ff;
-}
-.home-nav .new-board:hover { background: #6542d5; color: white; }
-.home-main { display:flex; flex:1; min-height:0; flex-direction:column; }
-.home-intro { text-align:center; padding: clamp(12px, 3.6vh, 54px) 10px 16px; }
-.home-intro h1 {
-  font: 800 clamp(38px, min(7.1vw, 9vh), 100px)/1.08 'Plus Jakarta Sans', sans-serif;
-  letter-spacing: -.068em;
-}
-.home-intro em {
-  position:relative;
-  color:var(--marker);
-  font-family: Georgia, serif;
-  font-weight: 500;
-  letter-spacing:-.065em;
-  font-size:1.13em;
-}
-.home-intro svg {
-  position:absolute; width:104%; left:0; bottom:-.045em; height:.19em;
-  fill:none; stroke:currentColor; stroke-width:4; stroke-linecap:round;
-}
-.home-intro p { color:var(--ink-secondary); margin-top:16px; font-size:clamp(14px,1.2vw,18px); }
-.touch-hint { display:none; }
-.showcase-strip {
-  align-self:center; max-width:96%; padding:4px 14px 4px 4px;
-  font-size:13px; border-radius:30px; gap:12px;
-  background:var(--surface-panel); border:1px solid var(--surface-border);
-  box-shadow:0 3px 12px #221a0809;
-}
-.showcase-strip button { color:var(--marker); font-size:13px; height:32px; border-radius:20px; }
-.showcase-strip strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.showcase-strip span { white-space:nowrap; color:var(--ink-secondary); }
-.showcase-board { position:relative; flex:1; min-height:0; }
-.showcase-board [data-note-id] { border-radius: 3px; box-shadow: 0 2px 2px #39271019, 0 13px 17px -10px #39271045; }
-.showcase-board.presenting [data-note-id] { --tilt:-2deg; }
-.showcase-board.presenting [data-note-id]:nth-child(even) { --tilt:2.5deg; }
-.showcase-board.presenting [data-note-id]:nth-child(3n) { --tilt:-1deg; }
-
-.showcase-board .note-text { font: 600 24px/1.1 'Caveat', 'Nunito', sans-serif; }
+.home button { cursor:pointer; }
+.home-nav svg { width:17px; height:17px; }
+.home-nav button:hover { background:var(--surface-border); }
+.home-nav .new-board { background:var(--ink-primary); color:var(--canvas-bg); }
+.home-nav .new-board:hover { background:#6542d5; color:white; }
+.showcase-board [data-note-id] { border-radius:3px; box-shadow:0 2px 2px #39271019, 0 13px 17px -10px #39271045; }
+.showcase-board .note-text { font:600 24px/1.1 'Caveat', 'Nunito', sans-serif; }
 .showcase-board .note-text strong { font-weight:700; }
-.showcase-board.presenting .note-agent-transition {
-  transition: transform .95s cubic-bezier(.4,0,.15,1), background-color .45s ease;
-  animation: stick-down .45s ease-out;
-}
-@keyframes stick-down { from { opacity:0; scale:1.08; } }
-.replay-pointer {
-  position:absolute; top:0; left:0; z-index:10000; color:#6741da;
-  transition:transform .95s cubic-bezier(.4,0,.15,1);
-  filter:drop-shadow(0 2px 2px #0002);
-}
-.replay-pointer span {
-  display:block; background:#6741da; color:white; font-size:15px; font-weight:600;
-  padding:4px 12px; border-radius:3px 15px 15px; margin:-7px 0 0 23px;
-}
 .home-dialog {
   margin:auto; background:var(--canvas-bg); color:var(--ink-primary);
   width:min(94vw,780px); border-radius:20px; border:1px solid var(--surface-border);
@@ -120,22 +70,13 @@
 }
 .home-dialog::backdrop { background:#16112e60; backdrop-filter:blur(6px); }
 @media(max-width:640px) {
-  .home-nav { gap:2px; padding-inline:8px; }
+  .home-nav { inset-inline:8px; gap:4px; }
   .brand { font-size:15px; gap:4px; }
   .brand img { width:22px; }
-  .home-nav { flex-wrap:wrap; }
   .home-nav button { padding:0 8px; }
-  .home-nav .new-board { font-size:12px; padding:0 10px; gap:4px; }
-  .home-nav button span, .desktop-hint { display:none; }
-  .touch-hint { display:inline; }
-  .home-intro p span { display:block; }
-  .showcase-strip { font-size:11px; gap:6px; padding-right:9px; }
-  .showcase-strip button { font-size:12px; padding:0 6px; gap:4px; }
+  .home-nav .new-board { font-size:12px; gap:4px; }
+  .home-nav button span { display:none; }
 }
-@media(max-height:520px) {
-  .home-intro { display:none; }
-  .home-nav { padding-block:4px; }
-}
-@media(prefers-reduced-motion:reduce) {
-  .showcase-board.presenting .note-agent-transition, .replay-pointer { transition:none; animation:none; }
+@media(max-width:380px) {
+  .brand { font-size:0; }
 }

@@ -65,8 +65,6 @@ export interface WhiteboardProps extends BoardOptions {
   animatingIds?: ReadonlySet<string>;
   highlightedIds?: ReadonlySet<string>;
   fitKey?: number;
-  /** Stable bounds and a world-space overlay for presentations. */
-  presentation?: { bounds: StickyNote[]; overlay?: React.ReactNode };
   emptyHint?: string;
   style?: React.CSSProperties;
   className?: string;
@@ -87,7 +85,7 @@ function LocalWhiteboard(props: WhiteboardProps) {
 
 function Editor({
   board: editor, onChange, darkMode = false, cameraStorageKey,
-  animatingIds, highlightedIds, presentation, fitKey = 0, emptyHint, style, className,
+  animatingIds, highlightedIds, fitKey = 0, emptyHint, style, className,
 }: WhiteboardProps & { board: CanvasBoard }) {
   const board = useBoardState(editor);
   const { canUndo, canRedo, pushHistory, createNote, updateNote, batchUpdateNotes,
@@ -135,7 +133,7 @@ function Editor({
   const activeGestureCancelRef = useRef<(() => void) | null>(null);
   const lastCanvasTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
-  const fitViewToNotes = useCallback((notes: StickyNote[], presenting = false) => {
+  const fitViewToNotes = useCallback((notes: StickyNote[]) => {
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -156,8 +154,8 @@ function Editor({
     }
 
     const compact = rect.width < 640;
-    const padX = presenting ? (compact ? 16 : 58) : (compact ? 24 : 110);
-    const padY = presenting ? 54 : (compact ? 92 : 120);
+    const padX = compact ? 24 : 110;
+    const padY = compact ? 92 : 120;
     const contentW = Math.max(220, maxX - minX);
     const contentH = Math.max(160, maxY - minY);
     const availW = Math.max(160, rect.width - padX * 2);
@@ -169,7 +167,7 @@ function Editor({
 
     setCamera({
       x: rect.width / 2 - centerX * zoom,
-      y: rect.height / 2 - centerY * zoom - (presenting ? 28 : 0),
+      y: rect.height / 2 - centerY * zoom,
       zoom,
     });
   }, []);
@@ -216,17 +214,8 @@ function Editor({
   }, [camera, cameraStorageKey]);
 
   useLayoutEffect(() => {
-    const bounds = presentation?.bounds;
-    if (bounds) {
-      const fit = () => fitViewToNotes(bounds, true);
-      fit();
-      if (typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(fit);
-      observer.observe(containerRef.current!);
-      return () => observer.disconnect();
-    }
     if (!restoredCameraRef.current || fitKey > 0) fitViewToNotes(editor.getState().notes);
-  }, [editor, fitKey, fitViewToNotes, presentation?.bounds]);
+  }, [editor, fitKey, fitViewToNotes]);
 
   useEffect(() => () => activeGestureCancelRef.current?.(), [editor]);
 
@@ -1109,8 +1098,6 @@ function Editor({
                 />
               ))}
             </div>
-
-            {presentation?.overlay}
 
             {/* Smart alignment guides while dragging/resizing */}
             {snapGuides.map((g, gi) => {

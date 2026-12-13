@@ -12,7 +12,7 @@ Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a boa
 
 ## Homepage demo
 
-The homepage replays recent edits on a dedicated board. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the public replay](docs/homepage.md).
+The homepage shows the current state of a dedicated board. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the homepage](docs/homepage.md).
 
 ## Run a workshop
 

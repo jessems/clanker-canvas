@@ -162,7 +162,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect(await slugRes.text()).toContain('<div id="root"></div>');
   });
 
-  it('publishes only the designated board and its last eight frames without the edit link', async () => {
+  it('publishes only the designated board’s current state without the edit link', async () => {
     const read = () => fetch(BASE_URL + '/api/showcase').then(r => r.json());
     const mutate = async (boardId: string, params: object) => {
       const result = await mcpClient.callTool({ name: 'mutate_notes', arguments: { boardId, ...params } });
@@ -170,10 +170,11 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     };
     await mcpClient.callTool({ name: 'set_board', arguments: { boardId: 'demoOnly', title: 'Cafe',
       notes: [{ id: 'menu', text: 'Coffee' }] } });
-    for (let x = 1; x <= 9; x++) await mutate('demoOnly', { update: [{ id: 'menu', x }] });
+    await mutate('demoOnly', { update: [{ id: 'menu', x: 9 }] });
     await mutate('otherBoard', { add: [{ text: 'Hidden note' }] });
-    const data = await read() as { frames: { id: string; x: number }[][] };
-    expect(data.frames.map(frame => frame.find(n => n.id === 'menu')?.x)).toEqual([2,3,4,5,6,7,8,9]);
+    const data = await read();
+    expect(data).toMatchObject({ notes: [{ id: 'menu', x: 9 }] });
+    expect(data).not.toHaveProperty('frames');
     expect(JSON.stringify(data)).not.toMatch(/demoOnly|Hidden note|baseline|boardId/);
     expect((await fetch(BASE_URL + '/api/showcase', { method: 'POST' })).status).toBe(405);
   });

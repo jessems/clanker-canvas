@@ -104,19 +104,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <div className="home">
       <header className="home-nav">
         <div className="brand"><img src="/favicon.svg" alt="" width="30" height="30"/>Clanker Canvas</div>
-        {recentBoards.length > 0 && <button onClick={() => open('recent')} aria-label="Recent boards"><Clock/><span>Recent</span></button>}
-        <button onClick={() => open('connect')} aria-label="Connect your AI"><Terminal/><span>Connect AI</span></button>
-        <button onClick={onToggleDarkMode} aria-label="Toggle dark mode">{darkMode ? <Sun/> : <Moon/>}</button>
-        <button className="new-board" disabled={creating} onClick={handleCreateBoard}>
-          <Plus/>{creating ? 'Creating…' : 'New board'}
-        </button>
+        <div className="home-tools studio-panel">
+          {recentBoards.length > 0 && <button onClick={() => open('recent')} aria-label="Recent boards"><Clock/><span>Recent</span></button>}
+          <button onClick={() => open('connect')} aria-label="Connect your AI"><Terminal/><span>Connect AI</span></button>
+          <button onClick={onToggleDarkMode} aria-label="Toggle dark mode">{darkMode ? <Sun/> : <Moon/>}</button>
+          <button className="new-board" disabled={creating} onClick={handleCreateBoard}>
+            <Plus/>{creating ? 'Creating…' : 'New board'}
+          </button>
+        </div>
       </header>
       <main className="home-main">
-        <div className="home-intro">
-          <h1>Think <em>together.<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden><path d="M5 15 Q120 -3 294 10 M58 17 Q160 6 242 15" /></svg></em></h1>
-          <p>A whiteboard for you and your AI. <span className="desktop-hint">Drag a note to try it.</span><span className="touch-hint">Hold a note to move it.</span></p>
-        </div>
-        {createFailed && <p role="alert" className="text-center">Couldn’t create a board. Check your connection and try again.</p>}
+        {createFailed && <p role="alert" className="studio-panel absolute top-20 left-1/2 z-50 -translate-x-1/2 rounded-lg p-3">Couldn’t create a board. Check your connection and try again.</p>}
         <Showcase darkMode={darkMode}/>
       </main>
       <dialog className="home-dialog" ref={dialog} aria-label={panel === 'recent' ? 'Recent boards' : 'Connect AI'}

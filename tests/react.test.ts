@@ -276,26 +276,49 @@ describe('board gestures', () => {
   });
 });
 
-it('replays public edits and stops replacing notes when a visitor takes over', async () => {
+it('shows only current homepage notes and protects local edits from incoming changes', async () => {
   vi.useFakeTimers();
   try {
     const note = createBoard({ initialNotes: [{ text: 'First', id: 'a' }] }).getState().notes[0];
+    let revision = 1;
     const request = vi.fn(async () => ({ ok: true, json: async () => ({
-      title: 'Coffee lab', revision: 5, updatedAt: Date.now(),
-      frames: [[note], [{ ...note, text: 'Second', x: 400 }]],
+      title: 'Coffee lab', revision, updatedAt: Date.now(),
+      notes: [{ ...note, text: 'Idea ' + revision }],
     }) }));
     vi.stubGlobal('fetch', request);
     await act(async () => root.render(h(Showcase, { darkMode: false })));
-    expect(host.textContent).toContain('Second');
-    act(() => vi.advanceTimersByTime(3200));
-    expect(host.textContent).toContain('First');
+    expect(host.textContent).toContain('Idea 1');
+    expect(host.textContent).not.toMatch(/Replay|Pause/);
+    revision++;
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(host.textContent).toContain('Idea 2');
     act(() => host.querySelector<HTMLButtonElement>('button[title^="Add sticky"]')!.click());
-    expect(host.textContent).toContain('Your local copy');
-    act(() => vi.advanceTimersByTime(18000));
+    revision++;
+    await act(async () => vi.advanceTimersByTimeAsync(18000));
+    expect(host.textContent).toContain('Idea 2');
     expect(host.querySelectorAll('[data-note-id]')).toHaveLength(2);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0][0]).toBe('/api/showcase');
+    expect(request).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('keeps the homepage canvas draggable into the former heading area', async () => {
+  const { LandingPage } = await import('../src/client/components/LandingPage.js');
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 800));
+  await act(async () => root.render(h(LandingPage, {
+    darkMode: false, onToggleDarkMode: vi.fn(), onOpenBoard: vi.fn(),
+  })));
+  expect(host.querySelector('main')!.children).toHaveLength(1);
+  const note = host.querySelector<HTMLElement>('[data-note-id="music"]')!;
+  const drag = (target: EventTarget, type: string, clientY: number) => act(() => {
+    target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerType: 'mouse', pointerId: 1, button: 0, clientX: 600, clientY,
+    }));
+  });
+  drag(note, 'pointerdown', 230);
+  drag(window, 'pointermove', 55);
+  drag(window, 'pointerup', 55);
+  expect(note.style.transform).toMatch(/translate3d\([^,]+, -\d+px/);
 });
