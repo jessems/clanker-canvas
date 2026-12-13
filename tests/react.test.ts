@@ -361,13 +361,19 @@ it('swarms in bursts, keeps live notes and yields to visitors without writing to
     const cards = () => Array.from(host.querySelectorAll<HTMLElement>('[data-note-id]'));
     const positions = () => cards().map(el => el.style.transform);
     const start = positions();
-    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    await act(async () => vi.advanceTimersByTimeAsync(1950));
     expect(host.querySelectorAll('.demo-cursor')).toHaveLength(8);
     expect(cards()).toHaveLength(8);
     expect(positions()).not.toEqual(start);
     const firstBurst = positions();
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    await act(async () => vi.advanceTimersByTimeAsync(3400));
     expect(positions()).not.toEqual(firstBurst);
+    expect(host.querySelectorAll('.demo-cursor')).toHaveLength(0);
+    expect(host.textContent).toContain('Menu');
+    expect(host.textContent).toContain('Space');
+    const settled = positions();
+    await act(async () => vi.advanceTimersByTimeAsync(1800));
+    expect(positions()).toEqual(settled);
     await act(async () => vi.advanceTimersByTimeAsync(30000));
     expect(cards()).toHaveLength(8);
     for (const note of live.notes) {
