@@ -2,6 +2,7 @@ import { generateBoardSlug, isValidBoardSlug } from '@clanker-canvas/core';
 import { BoardDO } from './board-do.js';
 import { buildBoardUrl, getPublicOrigin, isAuthorizedMcpRequest, type Env } from './env.js';
 import { handleMcpRequest } from './mcp.js';
+import { sharePage } from './social.js';
 
 export { BoardDO };
 
@@ -155,7 +156,13 @@ export default {
       });
     }
 
-    // Serve SPA static assets for everything else (including "/" and "/<boardSlug>")
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      if (pathname === '/') return sharePage(request, env);
+      const slug = pathname.match(/^\/([^/]+)\/?$/)?.[1];
+      if (slug && isValidBoardSlug(slug)) return sharePage(request, env, slug);
+    }
+
+    // Serve other static assets and SPA fallbacks.
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

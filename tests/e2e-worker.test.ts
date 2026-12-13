@@ -162,6 +162,40 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect(await slugRes.text()).toContain('<div id="root"></div>');
   });
 
+  it('serves crawler-ready homepage and private invitation cards without JavaScript', async () => {
+    const { id } = await (await fetch(BASE_URL + '/api/boards', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Confidential project' }),
+    })).json() as { id: string };
+    await mcpClient.callTool({ name: 'mutate_notes', arguments: {
+      boardId: id, add: [{ text: 'Private brainstorm' }],
+    } });
+    for (const path of ['/', '/' + id]) {
+      const board = path !== '/';
+      const headers = { 'User-Agent': 'Twitterbot/1.0', Accept: '*/*' };
+      const url = BASE_URL + path;
+      const res = await fetch(url + (board ? '/' : '') + '?utm_source=example', { headers });
+      const html = await res.text();
+      expect(res.status).toBe(200);
+      expect(html).not.toMatch(/Confidential project|Private brainstorm|utm_source/);
+      expect(html).toContain(`<link rel="canonical" href="${url}">`);
+      expect(html).toContain(`property="og:url" content="${url}"`);
+      expect(html).toContain('name="twitter:card" content="summary_large_image"');
+      expect(html).toContain(board ? 'Join a shared whiteboard' : 'Think together with AI');
+      expect(res.headers.get('x-robots-tag')).toBe(board ? 'noindex, nofollow' : null);
+      const image = BASE_URL + (board ? '/social/invite-v1.png' : '/social/think-v1.png');
+      expect(html).toContain(`property="og:image" content="${image}"`);
+      expect(html).toContain(`name="twitter:image" content="${image}"`);
+      expect(html).toMatch(/property="og:image:alt" content="[^"]+"/);
+      expect((await fetch(url, { method: 'HEAD', headers })).status).toBe(200);
+      const png = await fetch(image, { headers });
+      expect(png.headers.get('content-type')).toContain('image/png');
+      const bytes = new DataView(await png.arrayBuffer());
+      expect(bytes.getUint32(0)).toEqual(0x89504e47);
+      expect([bytes.getUint32(16), bytes.getUint32(20)]).toEqual([1200, 630]);
+    }
+  });
+
   it('publishes only the designated board’s current state without the edit link', async () => {
     const read = () => fetch(BASE_URL + '/api/showcase').then(r => r.json());
     const mutate = async (boardId: string, params: object) => {

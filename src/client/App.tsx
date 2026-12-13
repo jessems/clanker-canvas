@@ -13,6 +13,10 @@ export const App: React.FC = () => {
   const [boardId, setBoardId] = useState<string | null>(() =>
     getBoardIdFromPath(window.location.pathname)
   );
+  useEffect(() => {
+    document.title = boardId ? 'Join a shared whiteboard on Clanker Canvas' : 'Clanker Canvas — Think together with AI';
+  }, [boardId]);
+
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('tv:theme') === 'dark';

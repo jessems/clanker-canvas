@@ -14,6 +14,12 @@ Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a boa
 
 The homepage uses a dedicated board for a scripted demo of a swarm of agents adding and moving notes. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the homepage](docs/homepage.md).
 
+## Link previews
+
+The Worker adds Open Graph and X card metadata to the initial HTML for the [homepage](public/social/think-v1.png) and [board invitations](public/social/invite-v1.png). Board previews use a generic invitation image. The Worker serves these pages without reading board data. Sharing a board link still gives the recipient and any service that processes it an edit-capable URL.
+
+The PNGs ship with the app. To change the artwork, edit `scripts/social-art.mjs` and run `node scripts/social-art.mjs` with `rsvg-convert`, Lato and Liberation Serif installed. Bump the image filenames in the script and `src/worker/social.ts` together when replacing cached artwork.
+
 ## Run a workshop
 
 Connect to the hosted or local MCP server and ask “Guide me through a retrospective of our last release. Let me add the observations.” The server gives the agent [collaboration and layout guidance](skills/clanker-canvas/SKILL.md) when it connects. No skill installation is required for this.
