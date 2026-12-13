@@ -64,10 +64,10 @@ const board = createBoard({ initialNotes: [{ id: 'one', text: 'Search' }] })
 const before = board.captureBaseline()
 board.updateNote('one', { x: 500, color: 'sky' })
 board.mutateNotes({ add: [{ text: 'Filters', nearNoteId: 'one' }] })
-const { board: snapshot, diff, spatial, summary } = board.getAgentContext(before)
+const { board: snapshot, diff, spatial, guidance, summary } = board.getAgentContext(before)
 ```
 
-Context includes note text, positions, colors, changes and groups inferred from proximity. Reads are local and repeatable. Without a baseline, changes are measured from initialization or the latest `receive`. Keep one baseline per reader and advance it after a successful read.
+Context includes note text, positions, colors, changes and groups inferred from proximity. The `guidance` array flags notes over 30 whitespace-separated words, tightly packed groups and moves since the baseline. A group of six or more notes is considered crowded when their combined area exceeds 85% of its bounding box. Overlapping areas count for each note. Use these hints to ask questions before making changes. Reads are local and repeatable. Without a baseline, changes are measured from initialization or the latest `receive`. Keep one baseline per reader and advance it after a successful read.
 
 `board.subscribe` observes every state change. `board.onCommit` receives an edit and snapshot for persistence. Both return an unsubscribe function. `board.receive(snapshot)` loads authoritative remote state, clears local history and avoids sending the update back.
 

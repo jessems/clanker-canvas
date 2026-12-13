@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
+  boardGuidance,
   generateBoardSlug,
   isValidBoardSlug,
   LAYOUT_MODES,
@@ -14,15 +15,18 @@ import {
   type LayoutMode,
   type LayoutNoteInput,
 } from '@clanker-canvas/core';
+import { collaboration, layoutGuide, techniques } from './generated-guidance.js';
 
 const NoteColorSchema = z.enum(NOTE_COLORS);
 const LayoutModeSchema = z.enum(LAYOUT_MODES);
 
+const NoteTextSchema = z.string().max(4000).describe('One concrete idea per note, usually 3–12 words. Separate paragraphs with a blank line ("\\n\\n"). Only **bold** and *italic* are supported (escape a literal asterisk as \\*); no other Markdown is rendered.');
+
 const LayoutNoteInputSchema = z.object({
   id: z.string().min(1).max(64).optional().describe('Optional stable note ID to preserve across replacements'),
-  text: z.string().max(4000).describe('Sticky note text. Separate paragraphs with a blank line ("\\n\\n"). Only **bold** and *italic* are supported (escape a literal asterisk as \\*); no other Markdown is rendered.'),
+  text: NoteTextSchema,
   color: NoteColorSchema.optional().describe('Sticky note color: yellow, coral, sky, mint, peach, lavender, or sand'),
-  group: z.string().max(64).optional().describe('Optional group name used by clusters, columns, and flow layouts'),
+  group: z.string().max(64).optional().describe('Group for clusters, columns or flow. Add a heading note if the group needs a visible label.'),
   x: z.number().finite().optional().describe('Optional explicit X coordinate (used in freeform layout)'),
   y: z.number().finite().optional().describe('Optional explicit Y coordinate (used in freeform layout)'),
   width: z.number().finite().optional().describe('Optional note width in pixels (150-640, default 220)'),
@@ -41,7 +45,7 @@ const replaceSchema = {
   title: z.string().max(120).optional().describe('Optional updated board title'),
   layout: LayoutModeSchema.optional()
     .default('clusters')
-    .describe('Layout preset: clusters, columns, grid, flow, radial, or freeform'),
+    .describe(layoutGuide),
   notes: z.array(LayoutNoteInputSchema).max(200).describe('Full set of sticky notes to render'),
 };
 
@@ -51,7 +55,7 @@ const mutateSchema = {
     .array(
       z.object({
         id: z.string().min(1).max(64).optional(),
-        text: z.string().max(4000),
+        text: NoteTextSchema,
         color: NoteColorSchema.optional(),
         x: z.number().finite().optional(),
         y: z.number().finite().optional(),
@@ -70,7 +74,7 @@ const mutateSchema = {
     .array(
       z.object({
         id: z.string().min(1),
-        text: z.string().max(4000).optional(),
+        text: NoteTextSchema.optional(),
         color: NoteColorSchema.optional(),
         x: z.number().finite().optional(),
         y: z.number().finite().optional(),
@@ -89,27 +93,47 @@ const mutateSchema = {
 };
 
 const arrangeSchema = {
-  layout: LayoutModeSchema.describe('Target constellation layout: clusters, columns, grid, flow, radial, or freeform'),
+  layout: LayoutModeSchema.describe(layoutGuide),
   groups: z
     .record(z.string(), z.array(z.string()))
     .optional()
     .describe('Optional mapping of group name -> array of note IDs to cluster/column together'),
 };
 
-const MCP_INSTRUCTIONS = `Clanker Canvas is a live sticky-note whiteboard shared between you and the user. The user edits it in their browser at any time; there is no "send" step.
+const descriptions = {
+  get_board: 'Read at the start of every turn. Use view "full" when opening a board, then read changes. Check edits, moves and deletions before responding. Spatial groups and guidance are tentative.',
+  set_board: 'Replace the entire board. Omitted notes disappear. Only use for initial setup on an empty board or an explicitly requested reset. Prefer mutate_notes for edits.',
+  mutate_notes: 'Prefer this for incremental edits. Update only changed fields by ID. Use nearNoteId to add related ideas without moving existing notes. Confirm deletions when intent is unclear.',
+  arrange_notes: 'Apply a layout to the whole board, preserving text. Only reorganize with permission. Use mutate_notes for individual moves. Freeform keeps existing positions.',
+};
 
-IMPORTANT — pull the board on every turn:
-Whenever a board is in use in this conversation, call \`get_board\` with its boardId at the START of every new user message, before you reply — even if the message doesn't mention the board. The user may have moved, added, edited, recolored, or deleted post-its since your last turn, and those edits are part of what they are telling you. \`get_board\` returns only what changed since you last read it (or a one-line "no changes"), so it is cheap to call every turn.
+function instructions(hosted: boolean) {
+  const connection = hosted
+    ? 'Use the active board URL or slug as boardId. Browser edits arrive live. For a new board, call create_board and share the returned edit URL privately with the user. Only use wait_for_user when explicitly asked to wait.'
+    : 'You are connected to one local board. Read it before editing. Keep its contents local unless the user asks to share them.';
+  return [`Clanker Canvas is a shared sticky-note whiteboard. ${connection}`, collaboration, layoutGuide].join('\n\n');
+}
 
-Workflow:
-1. Call \`create_board\` with a title, initial sticky notes, and a layout (\`clusters\`, \`columns\`, \`grid\`, \`flow\`, \`radial\`, or \`freeform\`). Share the returned URL with the user.
-2. On every following user message: call \`get_board\` first. Read \`diff\` (additions, edits, moves, recolors, deletions) and the spatial clusters to understand the user's spatial thinking, then respond.
-3. Update the board with \`mutate_notes\`, \`arrange_notes\`, or \`set_board\` when useful. Your own edits never show up as user changes.
-4. Use \`get_board\` with \`view: "full"\` when you need every note's text and coordinates (e.g. after losing context).
-
-Only call \`wait_for_user\` if the user explicitly asks you to wait while they work on the board.
-
-You can pass either a board slug (e.g. "dADSgASSAa") or a full board URL as \`boardId\`.`;
+function registerWorkshops(server: McpServer) {
+  for (const { name, title, description, guide } of techniques) {
+    server.registerPrompt(name, {
+      title, description,
+      argsSchema: { topic: z.string().trim().max(500).optional().describe('The question, event or material to explore') },
+    }, ({ topic }) => ({
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: [
+            'Facilitate this exercise on Clanker Canvas one step at a time. Read any existing board with get_board (view "full") first. Ask one question and give me a turn before continuing.',
+            guide,
+            topic && `Workshop topic: ${JSON.stringify(topic)}`,
+          ].filter(Boolean).join('\n\n'),
+        },
+      }],
+    }));
+  }
+}
 
 export function parseBoardId(input: string): string {
   const trimmed = input.trim();
@@ -149,6 +173,7 @@ function formatChangesText(params: {
     added: diff.added.map((n) => ({ id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, width: n.width, height: n.height })),
     updated: diff.updated,
     deleted: diff.deleted,
+    guidance: boardGuidance(board, params.spatial, diff),
   };
   return [
     `The user changed the board since your last read.`,
@@ -188,6 +213,7 @@ function formatBoardPayloadText(params: {
     revision: params.board.revision,
     ...(params.extra ?? {}),
     ...(params.diff ? { diff: params.diff } : {}),
+    guidance: boardGuidance(params.board, params.spatial, params.diff),
     spatial: params.spatial,
     notes: params.board.notes.map((n) => ({
       id: n.id,
@@ -234,24 +260,25 @@ export function createHostedBoardTools(
       version: '0.1.0',
     },
     {
-      instructions: MCP_INSTRUCTIONS,
+      instructions: instructions(true),
       capabilities: {
         tools: {},
       },
     }
   );
 
+  registerWorkshops(server);
   server.registerTool(
     'create_board',
     {
       title: 'Create Whiteboard',
       description:
-        'Create a new sticky-note whiteboard with an optional initial constellation of post-its and return its live shareable URL.',
+        'Create a new board and share the edit URL privately. For brainstorming start with 5–12 short ideas. For open sorting use a neutral grid and one color. Anyone with the link can edit.',
       inputSchema: {
         title: z.string().max(120).optional().describe('Board title shown in the top bar'),
         layout: LayoutModeSchema.optional()
           .default('clusters')
-          .describe('Auto-layout preset for initial notes: clusters, columns, grid, flow, radial, or freeform'),
+          .describe(layoutGuide),
         notes: z
           .array(LayoutNoteInputSchema)
           .max(200)
@@ -290,8 +317,7 @@ export function createHostedBoardTools(
     'get_board',
     {
       title: 'Get Board Changes',
-      description:
-        'Call this at the START of every user message while a board is in use, before replying. Returns what the user changed on the whiteboard since your last read (additions, edits, moves, recolors, deletions, and the resulting spatial clusters), or a one-line "no changes". Use view "full" to get every note.',
+      description: descriptions.get_board,
       inputSchema: {
         boardId: z.string().min(1).describe('Board slug (e.g. dADSgASSAa) or full board URL'),
         ...readSchema,
@@ -325,8 +351,7 @@ export function createHostedBoardTools(
     'set_board',
     {
       title: 'Replace Board Constellation',
-      description:
-        'Replace the whiteboard contents with a fresh constellation of sticky notes using an auto-layout preset or explicit coordinates. Live-updates the open browser immediately.',
+      description: descriptions.set_board,
       inputSchema: {
         boardId: z.string().min(1).describe('Board slug or full board URL'),
         ...replaceSchema,
@@ -363,8 +388,7 @@ export function createHostedBoardTools(
     'mutate_notes',
     {
       title: 'Mutate Sticky Notes',
-      description:
-        'Incrementally add, update, move, recolor, resize, or delete individual sticky notes (or rename the board) while animating changes live in the open browser.',
+      description: descriptions.mutate_notes,
       inputSchema: {
         boardId: z.string().min(1).describe('Board slug or full board URL'),
         ...mutateSchema,
@@ -407,8 +431,7 @@ export function createHostedBoardTools(
     'arrange_notes',
     {
       title: 'Arrange Existing Notes',
-      description:
-        'Re-arrange all existing sticky notes on the board into a clean non-overlapping constellation (clusters, columns, grid, flow, or radial) without rewriting their text.',
+      description: descriptions.arrange_notes,
       inputSchema: {
         boardId: z.string().min(1).describe('Board slug or full board URL'),
         ...arrangeSchema,
@@ -540,51 +563,55 @@ export function createHostedBoardTools(
 /** Bind one editor to a transport-independent MCP server. Each server has its own cursor. */
 export function createBoardTools(board: CanvasBoard): McpServer {
   const server = new McpServer({ name: 'clanker-canvas', version: '0.1.0' }, {
-    instructions: 'Use get_board to inspect this board before editing. Read changes on each user turn.',
+    instructions: instructions(false),
   });
+  registerWorkshops(server);
   let baseline: ReturnType<CanvasBoard['captureBaseline']> | undefined;
 
-  function read(full = true) {
+  function read(view: 'full' | 'changes' | 'write') {
     const context = board.getAgentContext(baseline);
     const firstRead = !baseline;
     baseline = board.captureBaseline();
     const { board: state, spatial, diff, summary } = context;
-    const payload = full || firstRead
+    // A write response includes the operation's diff, but its moves are our own.
+    if (view === 'write') context.guidance = boardGuidance(state, spatial);
+    const full = view !== 'changes' || firstRead;
+    const payload = full
       ? context
-      : { boardId: state.id, revision: state.revision, diff, ...(diff.hasChanges && { spatial }) };
-    const text = !full && !firstRead && !diff.hasChanges
+      : { boardId: state.id, revision: state.revision, diff, ...(diff.hasChanges && { spatial, guidance: context.guidance }) };
+    const text = !full && !diff.hasChanges
       ? 'No changes since your last read.'
       : summary + '\n' + JSON.stringify(payload);
     return { content: [{ type: 'text' as const, text }], structuredContent: payload };
   }
 
   server.registerTool('get_board', {
-    description: 'Read the current board and spatial groups, then changes since the last read.',
+    description: descriptions.get_board,
     inputSchema: readSchema,
-  }, ({ view }) => read(view === 'full'));
+  }, ({ view }) => read(view));
 
   server.registerTool('set_board', {
-    description: 'Replace all notes using a layout or explicit freeform positions.',
+    description: descriptions.set_board,
     inputSchema: replaceSchema,
   }, params => {
     board.replaceBoard(params);
-    return read();
+    return read('write');
   });
 
   server.registerTool('mutate_notes', {
-    description: 'Add, edit, move, recolor, resize or delete notes, or rename this board.',
+    description: descriptions.mutate_notes,
     inputSchema: mutateSchema,
   }, params => {
     board.mutateNotes(params);
-    return read();
+    return read('write');
   });
 
   server.registerTool('arrange_notes', {
-    description: 'Rearrange existing notes without rewriting their text.',
+    description: descriptions.arrange_notes,
     inputSchema: arrangeSchema,
   }, params => {
     board.arrangeNotes(params);
-    return read();
+    return read('write');
   });
   return server;
 }

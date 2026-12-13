@@ -1,0 +1,4 @@
+interface:
+  display_name: "Clanker Canvas"
+  short_description: "Facilitate visual workshops on a shared whiteboard"
+  default_prompt: "Use $clanker-canvas to run a card sort for our navigation."

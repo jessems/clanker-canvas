@@ -1,3 +1,4 @@
+import { boardGuidance } from './guidance.js';
 import { detectSpatialClusters } from './clusters.js';
 import { captureBaseline, computeBoardDiff } from './diff.js';
 import { layoutConstellation } from './layout.js';
@@ -42,7 +43,8 @@ function snapshot(state: BoardState): BoardState {
 export function getAgentContext(board: BoardState, baseline: BoardBaseline) {
   const diff = computeBoardDiff(baseline, board);
   const spatial = detectSpatialClusters(board.notes);
-  return { board, diff, spatial, summary: [diff.summary, spatial.summary].join('\n') };
+  const guidance = boardGuidance(board, spatial, diff);
+  return { board, diff, spatial, guidance, summary: [diff.summary, spatial.summary].join('\n') };
 }
 
 export type CanvasBoard = ReturnType<typeof createBoard>;

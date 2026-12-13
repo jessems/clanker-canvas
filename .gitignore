@@ -13,3 +13,4 @@ dist
 *.tgz
 *.tsbuildinfo
 coverage/
+/packages/mcp/src/generated-guidance.ts

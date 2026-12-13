@@ -10,6 +10,24 @@ Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a boa
 
 **Board links grant edit access.** Anyone with a hosted board URL can read and change its contents. Keep private board URLs out of issues and screenshots. For local-only use, embed the React component or use the file-backed example below.
 
+## Run a workshop
+
+Connect to the hosted or local MCP server and ask “Guide me through a retrospective of our last release. Let me add the observations.” The server gives the agent [collaboration and layout guidance](skills/clanker-canvas/SKILL.md) when it connects. No skill installation is required for this.
+
+If your client has an MCP prompt picker, choose a workshop and optionally supply a `topic`. Opening a prompt retrieves instructions without reading or changing the board.
+
+- [`affinity-mapping`](skills/clanker-canvas/references/affinity-mapping.md) starts with observations, invites people to group them and checks what the groups mean.
+- [`retrospective`](skills/clanker-canvas/references/retrospective.md) takes a team from events to a small experiment with an owner and review date.
+- [`card-sorting`](skills/clanker-canvas/references/card-sorting.md) starts an open sort with a neutral grid and lets the participant name the categories.
+
+Board results include a `guidance` array with suggestions about long notes, crowding and recent moves. Clanker Canvas computes these from text length, positions and changes without making extra model calls. Suggestions leave notes untouched. Clients decide how to surface instructions and prompts.
+
+### Optional agent skill
+
+Install the [Clanker Canvas skill](skills/clanker-canvas) to make the full guides available to an agent even when its client lacks a prompt picker. In Codex, ask the skill installer to install `https://github.com/jessems/clanker-canvas/tree/main/skills/clanker-canvas`. Or copy the entire `skills/clanker-canvas` folder from a checkout into your agent's skills directory. Restart the agent and ask “Use $clanker-canvas to run an open card sort for our navigation.” Connect the MCP server separately for live board access.
+
+The skill files are the source for the server instructions and workshop prompts. Run `npm run build:packages` after editing them, then reconnect. Use the [workshop scenarios](docs/workshop-scenarios.md) to evaluate what a particular agent does with the guidance.
+
 ## Reuse the whiteboard
 
 [Embed Clanker Canvas in another app](packages/README.md) with `@clanker-canvas/core` for local state, layout and agent context, `@clanker-canvas/react` for the editor, and optional `@clanker-canvas/mcp` for agent tools. Run `npm run pack:packages` to build installable tarballs. The [local MCP example](examples/local-mcp.mjs) saves a board to a JSON file.

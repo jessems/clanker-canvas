@@ -38,6 +38,6 @@
     "mcp"
   ],
   "scripts": {
-    "prepack": "tsc -b"
+    "prepack": "node build-guidance.mjs && tsc -b"
   }
 }

@@ -175,6 +175,25 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     ]);
   });
 
+  it('offers facilitation prompts and layout guidance through the hosted connection', async () => {
+    expect(mcpClient.getInstructions()).toContain('Preserve');
+    expect(mcpClient.getInstructions()).toContain('wait_for_user');
+    const { prompts } = await mcpClient.listPrompts();
+    expect(prompts.map(p => p.name).sort()).toEqual(['affinity-mapping', 'card-sorting', 'retrospective']);
+    const sort = await mcpClient.getPrompt({ name: 'card-sorting' });
+    expect(sort.messages[0].content.text).toContain('Avoid suggesting categories');
+    const { tools } = await mcpClient.listTools();
+    for (const name of ['create_board', 'set_board', 'arrange_notes']) {
+      const layout = tools.find(t => t.name === name)?.inputSchema.properties?.layout;
+      expect(layout).toMatchObject({ description: expect.stringContaining('neutral sorting') });
+    }
+    expect(tools.find(t => t.name === 'set_board')?.description).toContain('Omitted notes disappear');
+    const created = extractJsonFromToolResult(await mcpClient.callTool({
+      name: 'create_board', arguments: { notes: [{ text: 'Example '.repeat(31) }] },
+    }));
+    expect(created).toMatchObject({ guidance: [expect.stringContaining('30 words')] });
+  });
+
   it('runs the full live brainstorming loop: create -> WS live updates -> blocking wait_for_user -> diff & clusters -> timeout & durable queue', async () => {
     // 1. Agent creates a board with clustered UX post-its
     const createRes = await mcpClient.callTool({
@@ -289,6 +308,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     };
 
     expect(waitResult.status).toBe('submitted');
+    expect(waitResult).toMatchObject({ guidance: [expect.stringContaining('Preserve positions')] });
     expect(waitResult.diff.hasChanges).toBe(true);
     expect(waitResult.diff.added.map((n) => n.id)).toContain('n_human1');
     expect(waitResult.diff.deleted.map((n) => n.id)).toContain(secondNoteId);
@@ -397,6 +417,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect(changed).toMatch(/^The user changed the board/);
     const json = JSON.parse(changed.slice(changed.indexOf('Changes JSON:\n') + 'Changes JSON:\n'.length).split('\n')[0]);
     expect(json.updated).toHaveLength(1);
+    expect(json.guidance).toEqual([expect.stringContaining('Preserve positions')]);
     expect(json.updated[0].changes.text.to).toBe('Alpha **v2**');
     expect(changed).toContain(`Call get_board with boardId "${boardId}"`);
 
