@@ -187,6 +187,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
       const layout = tools.find(t => t.name === name)?.inputSchema.properties?.layout;
       expect(layout).toMatchObject({ description: expect.stringContaining('neutral sorting') });
       expect(layout).toMatchObject({ description: expect.stringMatching(/horizontally from left to right.*distinct, consistent color/) });
+      expect(layout).toMatchObject({ description: expect.stringContaining('Journeys can have different numbers of notes') });
     }
     expect(tools.find(t => t.name === 'set_board')?.description).toContain('Omitted notes disappear');
     const created = extractJsonFromToolResult(await mcpClient.callTool({

@@ -14,7 +14,9 @@ description: Use Clanker Canvas MCP tools to brainstorm visually, map user journ
 
 ## Layouts
 
-Default to `flow` for user journeys and flows. Lay out steps horizontally from left to right in sequence. Give each journey its own row and a distinct, consistent color. When creating notes, use one `group` per journey, even for a single journey. Omit `color` to let the layout assign a color per group. When adding steps, match the row and color of the existing journey.
+Default to `flow` for user journeys and flows. Lay out steps horizontally from left to right in sequence. Give each journey its own row and a distinct, consistent color. Use one note per meaningful step. Journeys can have different numbers of notes. Never add filler, split a step or combine steps just to make rows match.
+
+When creating notes, use one `group` per journey, even for a single journey. Omit `color` to let the layout assign a color per group. When adding steps, match the row and color of the existing journey.
 
 Use `grid` for neutral sorting, `columns` for comparisons or retrospectives, `clusters` for established themes, `radial` for a central question (first note) and its branches, and `freeform` for explicit coordinates.
 

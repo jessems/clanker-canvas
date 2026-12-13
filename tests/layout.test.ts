@@ -37,16 +37,20 @@ describe('layoutConstellation', () => {
     });
   }
 
-  it('places journeys left to right in separate rows with a distinct color per journey', () => {
-    const [start, finish, otherStart, otherFinish] = layoutConstellation([
+  it('keeps unequal journeys in separate left-to-right rows with a distinct color per journey', () => {
+    const notes = layoutConstellation([
       { text: 'Enter email', group: 'Guest' },
       { text: 'Sign in', group: 'Member' },
       { text: 'Enter address', group: 'Guest' },
       { text: 'Choose saved address', group: 'Member' },
+      { text: 'Confirm address', group: 'Guest' },
     ], 'flow');
-    expect([start.text, finish.text]).toEqual(['Enter email', 'Enter address']);
-    expect([otherStart.text, otherFinish.text]).toEqual(['Sign in', 'Choose saved address']);
-    for (const [first, last] of [[start, finish], [otherStart, otherFinish]]) {
+    expect(notes.map(n => n.text)).toEqual([
+      'Enter email', 'Enter address', 'Confirm address',
+      'Sign in', 'Choose saved address',
+    ]);
+    const [start, middle, finish, otherStart, otherFinish] = notes;
+    for (const [first, last] of [[start, middle], [middle, finish], [otherStart, otherFinish]]) {
       expect(last.x).toBeGreaterThan(first.x);
       expect(last.y).toBe(first.y);
       expect(last.color).toBe(first.color);

@@ -47,7 +47,7 @@ The skill files are the source for the server instructions and workshop prompts.
 
 ## MCP Tools
 
-For user journeys, agents default to `flow`. Steps run left to right in a horizontal row. To compare multiple journeys, give each its own `group` and list the steps in order. Leave `color` unset on new notes for a distinct color per row. The seven-color palette repeats after seven journeys. Arranging existing notes preserves their colors.
+For user journeys, agents default to `flow`. Steps run left to right in a horizontal row. Use one note per meaningful step and let each row end when its journey ends. To compare multiple journeys, give each its own `group` and list the steps in order. Leave `color` unset on new notes for a distinct color per row. The seven-color palette repeats after seven journeys. Arranging existing notes preserves their colors.
 
 | Tool | Purpose |
 | --- | --- |
