@@ -157,7 +157,7 @@ export const StickyNoteCard: React.FC<StickyNoteCardProps> = ({
           e.stopPropagation();
           onPointerDownResize(e, note);
         }}
-        title="Drag to resize"
+        title={isMobile ? 'Hold and drag to resize' : 'Drag to resize'}
         className="absolute -right-2 -bottom-2 flex h-9 w-9 cursor-nwse-resize items-end justify-end p-2"
       >
         <div

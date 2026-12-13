@@ -21,6 +21,8 @@ export function Workshop() {
 }
 ```
 
+On touchscreens, drag anywhere to pan, including over notes. Tap a note to select it and tap it again to edit. Hold a note until it lifts, then drag to move it. Hold and drag its folded corner to resize. Mouse and pen users can drag notes directly.
+
 Use `useWhiteboard()` to access the controller, pass it as the `board` prop and call `board.getAgentContext()` to inspect spatial groups and changes.
 
 [Integration guide](https://github.com/jessems/clanker-canvas/blob/main/packages/README.md) · [MIT license](https://github.com/jessems/clanker-canvas/blob/main/LICENSE)

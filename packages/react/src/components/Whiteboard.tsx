@@ -40,6 +40,8 @@ interface Camera {
 
 /** Snap distance in screen pixels (converted to world units by zoom). */
 const SNAP_THRESHOLD_PX = 6;
+const NOTE_HOLD_MS = 350;
+const PAN_THRESHOLD_PX = 5;
 
 interface MarqueeBox {
   startX: number;
@@ -130,7 +132,6 @@ function Editor({
   const pinchStateRef = useRef<PinchState | null>(null);
   const activeGestureCancelRef = useRef<(() => void) | null>(null);
   const lastCanvasTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
-  const lastNoteTapRef = useRef<{ time: number; id: string } | null>(null);
 
   const fitViewToNotes = useCallback((notes: StickyNote[]) => {
     const el = containerRef.current;
@@ -377,6 +378,7 @@ function Editor({
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (pointers.size === 2) {
+      lastCanvasTapRef.current = null;
       // Cancel any active single-finger drag, resize, or pan before starting pinch
       activeGestureCancelRef.current?.();
       activeGestureCancelRef.current = null;
@@ -513,82 +515,107 @@ function Editor({
     };
   }, [deleteNotes, duplicateSelected, fitViewToNotes, redo, undo]);
 
-  // Canvas pointer down:
-  // - Touch (1 finger): 1-finger pan + double-tap to create note + tap to clear selection
-  // - Mouse/Pen: Space+drag / middle-click pan, or left-drag marquee multi-select
+  function beginPan(
+    e: PointerEvent,
+    target?: { id: string; onHold: (event: PointerEvent, note: StickyNote) => void },
+  ) {
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startCam = { ...cameraRef.current };
+    let moved = false;
+    let holdTimer: number | undefined;
+    if (target) lastCanvasTapRef.current = null;
+
+    const cleanup = () => {
+      window.clearTimeout(holdTimer);
+      setIsPanning(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      if (activeGestureCancelRef.current === cleanup) {
+        activeGestureCancelRef.current = null;
+      }
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || pinchStateRef.current) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > PAN_THRESHOLD_PX) {
+        window.clearTimeout(holdTimer);
+        lastCanvasTapRef.current = null;
+        moved = true;
+        setIsPanning(true);
+      }
+      if (moved) {
+        setCamera({
+          ...startCam,
+          x: startCam.x + dx,
+          y: startCam.y + dy,
+        });
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+
+      if (moved || e.pointerType !== 'touch') return;
+      if (target) {
+        // A stationary tap selects. Tapping the selected note again edits it.
+        const { id } = target;
+        if (!notesRef.current.some(n => n.id === id)) return;
+        if (selectedIdsRef.current.size === 1 && selectedIdsRef.current.has(id)) {
+          setEditingNoteId(id);
+        } else {
+          setSelectedIds(new Set([id]));
+        }
+      } else {
+        const now = Date.now();
+        const prev = lastCanvasTapRef.current;
+        if (prev && now - prev.time < 320 && Math.hypot(ev.clientX - prev.x, ev.clientY - prev.y) < 32) {
+          lastCanvasTapRef.current = null;
+          const world = screenToWorld(ev.clientX, ev.clientY);
+          addNoteAt(world.x, world.y);
+        } else {
+          lastCanvasTapRef.current = { time: now, x: ev.clientX, y: ev.clientY };
+          setSelectedIds(new Set());
+        }
+      }
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+    };
+
+    // The first movement locks in panning. A stationary hold hands this
+    // pointer to the same move/resize handlers used by the mouse.
+    if (target) {
+      holdTimer = window.setTimeout(() => {
+        const note = notesRef.current.find(n => n.id === target.id);
+        if (!note) return;
+        cleanup();
+        target.onHold(e, note);
+      }, NOTE_HOLD_MS);
+    }
+
+    activeGestureCancelRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  }
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pinchStateRef.current || touchPointersRef.current.size > 1) return;
-
-    if (editingNoteId) {
-      setEditingNoteId(null);
-    }
+    if (editingNoteId) setEditingNoteId(null);
     setShowMobileColors(false);
 
     const pointerId = e.pointerId;
-    const isTouch = e.pointerType === 'touch';
-    const shouldPan = isTouch || spacePressed || e.button === 1;
-
-    if (shouldPan) {
-      if (!isTouch) e.preventDefault();
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const startCam = { ...cameraRef.current };
-      let moved = false;
-
-      const cleanup = () => {
-        setIsPanning(false);
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onCancel);
-        if (activeGestureCancelRef.current === cleanup) {
-          activeGestureCancelRef.current = null;
-        }
-      };
-
-      const onMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId || pinchStateRef.current) return;
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        if (!moved && Math.hypot(dx, dy) > 5) {
-          moved = true;
-          setIsPanning(true);
-        }
-        if (moved) {
-          setCamera({
-            ...startCam,
-            x: startCam.x + dx,
-            y: startCam.y + dy,
-          });
-        }
-      };
-
-      const onUp = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-
-        if (!moved && isTouch) {
-          const now = Date.now();
-          const prev = lastCanvasTapRef.current;
-          if (prev && now - prev.time < 320 && Math.hypot(ev.clientX - prev.x, ev.clientY - prev.y) < 32) {
-            lastCanvasTapRef.current = null;
-            const world = screenToWorld(ev.clientX, ev.clientY);
-            addNoteAt(world.x, world.y);
-          } else {
-            lastCanvasTapRef.current = { time: now, x: ev.clientX, y: ev.clientY };
-            setSelectedIds(new Set());
-          }
-        }
-      };
-
-      const onCancel = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-      };
-
-      activeGestureCancelRef.current = cleanup;
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onCancel);
+    if (e.pointerType === 'touch' || spacePressed || e.button === 1) {
+      if (e.pointerType !== 'touch') e.preventDefault();
+      beginPan(e.nativeEvent);
       return;
     }
 
@@ -683,23 +710,10 @@ function Editor({
       .map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height }));
   }, []);
 
-  // Dragging sticky note(s) — works smoothly with both mouse & single-finger touch
-  const handleNotePointerDownMove = useCallback(
-    (e: React.PointerEvent, note: StickyNote) => {
-      if (pinchStateRef.current || touchPointersRef.current.size > 1) return;
-      if (spacePressed || e.button === 1) return;
-      if (e.pointerType !== 'touch' && e.button !== 0) return;
-      e.stopPropagation();
-
-      if (editingNoteId && editingNoteId !== note.id) {
-        setEditingNoteId(null);
-      }
-
+  const startNoteMove = useCallback(
+    (e: PointerEvent, note: StickyNote) => {
       const pointerId = e.pointerId;
       const isTouch = e.pointerType === 'touch';
-      const wasAlreadySoleSelected =
-        selectedIdsRef.current.size === 1 && selectedIdsRef.current.has(note.id);
-
       let nextSelection: Set<string>;
       if (e.shiftKey) {
         nextSelection = new Set(selectedIdsRef.current);
@@ -716,6 +730,8 @@ function Editor({
       const draggedNoteIds = nextSelection.has(note.id)
         ? Array.from(nextSelection)
         : [note.id];
+
+      if (isTouch) setDraggingIds(new Set(draggedNoteIds));
 
       const initialPositions = new Map<string, { x: number; y: number }>();
       for (const n of notesRef.current) {
@@ -739,7 +755,6 @@ function Editor({
       const startClientY = e.clientY;
       const dragThreshold = isTouch ? 7 : 4;
       let hasMoved = false;
-      let historySaved = false;
       const topZ = nextZIndex();
 
       const commitIfMoved = () => {
@@ -759,8 +774,8 @@ function Editor({
 
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onCancel);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
         setDraggingIds(new Set());
         setSnapGuides([]);
         setSpacingGuides([]);
@@ -777,12 +792,8 @@ function Editor({
 
         if (!hasMoved) {
           hasMoved = true;
-          setDraggingIds(new Set(draggedNoteIds));
-        }
-
-        if (!historySaved) {
+          if (!isTouch) setDraggingIds(new Set(draggedNoteIds));
           pushHistory();
-          historySaved = true;
         }
 
         const zoom = cameraRef.current.zoom;
@@ -823,30 +834,8 @@ function Editor({
         batchUpdateNotes(updates, { recordHistory: false, persist: false });
       };
 
-      const onUp = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-
-        if (hasMoved) {
-          commitIfMoved();
-        } else if (isTouch) {
-          // On touchscreens: tapping an already-selected note or quick double-tapping opens editor
-          const now = Date.now();
-          const prevTap = lastNoteTapRef.current;
-          const isDoubleTap = prevTap && prevTap.id === note.id && now - prevTap.time < 340;
-          if (isDoubleTap || wasAlreadySoleSelected) {
-            lastNoteTapRef.current = null;
-            setEditingNoteId(note.id);
-          } else {
-            lastNoteTapRef.current = { time: now, id: note.id };
-          }
-        }
-      };
-
-      const onCancel = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-        commitIfMoved();
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId === pointerId) cancelGesture();
       };
 
       // If a 2nd finger lands mid-drag to pinch, commit/clean up cleanly
@@ -857,19 +846,15 @@ function Editor({
 
       activeGestureCancelRef.current = cancelGesture;
       window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onCancel);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
     },
-    [editor, batchUpdateNotes, editingNoteId, getSnapTargets, nextZIndex, pushHistory, spacePressed]
+    [editor, batchUpdateNotes, getSnapTargets, nextZIndex, pushHistory]
   );
 
-  // Corner resizing sticky note — pointer-ID scoped & touch-safe
-  const handleNotePointerDownResize = useCallback(
-    (e: React.PointerEvent, note: StickyNote) => {
-      if (pinchStateRef.current || touchPointersRef.current.size > 1) return;
-      if (e.pointerType !== 'touch' && e.button !== 0) return;
-      e.stopPropagation();
-
+  const startNoteResize = useCallback(
+    (e: PointerEvent, note: StickyNote) => {
+      if (e.pointerType === 'touch') setSelectedIds(new Set([note.id]));
       const pointerId = e.pointerId;
       const startX = e.clientX;
       const startY = e.clientY;
@@ -955,6 +940,23 @@ function Editor({
     },
     [getSnapTargets, pushHistory, updateNote]
   );
+
+  function handleNotePointerDown(
+    e: React.PointerEvent,
+    note: StickyNote,
+    start: (event: PointerEvent, note: StickyNote) => void,
+  ) {
+    if (pinchStateRef.current || touchPointersRef.current.size > 1) return;
+    if (spacePressed || e.button !== 0) return;
+    e.stopPropagation();
+    if (editingNoteId && editingNoteId !== note.id) setEditingNoteId(null);
+    setShowMobileColors(false);
+    if (e.pointerType === 'touch') {
+      beginPan(e.nativeEvent, { id: note.id, onHold: start });
+    } else {
+      start(e.nativeEvent, note);
+    }
+  }
 
   const handleTextChange = useCallback(
     (id: string, text: string, autoHeight?: number) => {
@@ -1077,8 +1079,8 @@ function Editor({
                   isDragging={draggingIds.has(note.id)}
                   isAgentAnimating={animatingIds?.has(note.id) ?? false}
                   isHighlighted={highlightedIds?.has(note.id) ?? false}
-                  onPointerDownMove={handleNotePointerDownMove}
-                  onPointerDownResize={handleNotePointerDownResize}
+                  onPointerDownMove={(e, note) => handleNotePointerDown(e, note, startNoteMove)}
+                  onPointerDownResize={(e, note) => handleNotePointerDown(e, note, startNoteResize)}
                   onStartEdit={(id) => {
                     setSelectedIds(new Set([id]));
                     setEditingNoteId(id);
@@ -1194,7 +1196,7 @@ function Editor({
                 </p>
                 <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                   {isMobile
-                    ? 'Tap + Note or double-tap anywhere to drop a sticky note. Pinch to zoom and drag with one finger to pan.'
+                    ? 'Tap + Note or double-tap to add a note. Drag anywhere to pan. Hold a note, then drag to move it. Pinch to zoom.'
                     : emptyHint ?? 'Double-click anywhere to drop a sticky note.'}
                 </p>
               </div>

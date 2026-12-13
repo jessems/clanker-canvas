@@ -154,3 +154,123 @@ it('bridges hosted edits once and applies agent updates without echoing them', (
   expect(host.textContent).toContain('From agent');
   expect(socket!.send).toHaveBeenCalledTimes(1);
 });
+
+describe('board gestures', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(375);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function setup() {
+    const board = createBoard({ initialNotes: [{ id: 'one', text: 'First' }] });
+    const onChange = vi.fn();
+    act(() => root.render(h(Whiteboard, { board, onChange })));
+    const card = host.querySelector('[data-note-id="one"]')!;
+    const note = card.querySelector('.note-text')!;
+    const corner = card.querySelector('[title*="resize"]')!;
+    const canvas = host.querySelector('.whiteboard-viewport')!.firstElementChild!;
+    const camera = () => (canvas.firstElementChild as HTMLElement).style.transform;
+    const selected = () => host.querySelector('[aria-label="Edit note"]') !== null;
+    return { board, note, corner, canvas, camera, selected, onChange };
+  }
+
+  function pointer(target: EventTarget, type: string, x = 20, id = 1, pointerType = 'touch') {
+    act(() => {
+      target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerType, pointerId: id, button: 0, clientX: x, clientY: 45,
+      }));
+    });
+  }
+
+  function hold() {
+    act(() => { vi.advanceTimersByTime(400); });
+  }
+
+  it('pans from the note body, folded corner and background without editing the board', () => {
+    const { board, note, corner, canvas, camera, selected, onChange } = setup();
+    const before = board.getState();
+    for (const target of [note, corner, canvas]) {
+      const start = camera();
+      pointer(target, 'pointerdown');
+      pointer(window, 'pointermove', 60);
+      hold(); // A pause mid-pan must not turn the gesture into a drag.
+      pointer(window, 'pointermove', 90);
+      pointer(window, 'pointerup', 90);
+      expect(camera()).not.toBe(start);
+      expect(selected()).toBe(false);
+    }
+    expect(board.getState()).toBe(before);
+    expect(board.canUndo).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('preserves selection when panning over a selected note and still allows a tap to edit', () => {
+    const { note, camera, selected, onChange } = setup();
+    pointer(note, 'pointerdown');
+    expect(selected()).toBe(false);
+    pointer(window, 'pointerup');
+    expect(selected()).toBe(true);
+    const start = camera();
+    pointer(note, 'pointerdown');
+    pointer(window, 'pointermove', 80);
+    pointer(window, 'pointerup', 80);
+    expect(camera()).not.toBe(start);
+    expect(selected()).toBe(true);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    pointer(note, 'pointerdown');
+    pointer(window, 'pointerup');
+    expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('moves and resizes after a hold, with one undo step per gesture', () => {
+    const { board, note, corner, camera, onChange } = setup();
+    const start = camera();
+    const original = board.getState().notes[0];
+    for (const target of [note, corner]) {
+      pointer(target, 'pointerdown');
+      hold();
+      pointer(window, 'pointermove', 50);
+      pointer(window, 'pointermove', 65);
+      pointer(window, 'pointerup', 65);
+    }
+    expect(camera()).toBe(start);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(board.getState().notes[0].width).toBeGreaterThan(original.width);
+    act(() => board.undo());
+    expect(board.getState().notes[0].width).toBe(original.width);
+    expect(board.getState().notes[0].x).toBeGreaterThan(original.x);
+    act(() => board.undo());
+    expect(board.getState().notes[0]).toEqual(original);
+  });
+
+  it('cancels a pending hold on pointer cancellation or a second finger', () => {
+    const { board, note, camera, selected } = setup();
+    pointer(note, 'pointerdown');
+    pointer(window, 'pointercancel');
+    hold();
+    expect(selected()).toBe(false);
+    const start = camera();
+    pointer(note, 'pointerdown');
+    pointer(note, 'pointerdown', 120, 2);
+    hold();
+    pointer(window, 'pointermove', 170, 2);
+    pointer(window, 'pointerup', 170, 2);
+    pointer(window, 'pointerup');
+    expect(camera()).not.toBe(start);
+    expect(selected()).toBe(false);
+    expect(board.canUndo).toBe(false);
+  });
+
+  it.each(['mouse', 'pen'])('keeps direct %s dragging', pointerType => {
+    const { board, note, camera } = setup();
+    const start = camera();
+    const before = board.getState().notes[0].x;
+    pointer(note, 'pointerdown', 20, 1, pointerType);
+    pointer(window, 'pointermove', 80, 1, pointerType);
+    pointer(window, 'pointerup', 80, 1, pointerType);
+    expect(camera()).toBe(start);
+    expect(board.getState().notes[0].x).toBeGreaterThan(before);
+  });
+});
