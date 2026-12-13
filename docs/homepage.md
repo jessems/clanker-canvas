@@ -15,6 +15,10 @@ The homepage shows one dedicated Clanker Canvas board. Anyone can read its curre
 
 ## Live updates
 
-The full-screen editor checks for the latest board every 15 seconds while visible. Interacting with it gives the visitor a temporary local copy. Reloading discards those changes and returns to the current public board.
+The full-screen editor checks for the latest board every 15 seconds while visible. Each new revision starts a fresh local demonstration. Scout adds a suggestion to each group and Sorter moves related notes together. Both cursors are scripted. They make no model calls or writes to the source board.
+
+The demo runs on boards with 2–12 notes. It groups café ideas by keywords and other boards by color. Visitors who prefer reduced motion see the current board without the demonstration.
+
+Interacting with it gives the visitor a temporary local copy. Reloading discards those changes and returns to the current public board.
 
 With no configured board the client uses a built-in example. To disconnect the source, remove the Worker secret with `npx wrangler secret delete SHOWCASE_BOARD_ID`. Use a new board to rotate a leaked edit link.

@@ -345,3 +345,59 @@ it.each(['canvas', 'note'])('keeps the homepage title when double-clicking a %s'
   expect(title.textContent).toBe('Think together.');
   expect(title.closest('[aria-hidden="true"], [hidden]')).toBeNull();
 });
+
+it('creates themed notes, sorts the live cards and yields to a visitor without writing to the server', async () => {
+  vi.useFakeTimers();
+  try {
+    const live = createBoard({ title: 'A café for night owls', initialNotes: [
+      { id: 'a', text: 'Cold brew', x: 0, y: 0 },
+      { id: 'b', text: 'A window seat', x: 280, y: 0 },
+      { id: 'c', text: 'A reading lamp', x: 0, y: 220 },
+      { id: 'd', text: 'Cookies', x: 280, y: 220 },
+    ] }).getState();
+    const request = vi.fn(async () => ({ ok: true, json: async () => live }));
+    vi.stubGlobal('fetch', request);
+    await act(async () => root.render(h(Showcase, { darkMode: false })));
+    const cards = () => Array.from(host.querySelectorAll<HTMLElement>('[data-note-id]'));
+    const positions = () => cards().map(el => el.style.transform);
+    const start = positions();
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(host.textContent).toContain('Scout · AI demo');
+    expect(host.textContent).toContain('Sorter · AI demo');
+    expect(host.textContent).toContain('Honey toast');
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(cards()).toHaveLength(6);
+    expect(positions()).not.toEqual(start);
+    const column = (id: string) => cards().find(el => el.dataset.noteId === id)!.style.transform.split(',')[0];
+    expect(column('a')).toBe(column('d'));
+    expect(column('b')).toBe(column('c'));
+    expect(column('a')).not.toBe(column('c'));
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(cards()).toHaveLength(6);
+    const before = positions();
+    act(() => host.querySelector<HTMLButtonElement>('button[title^="Add sticky"]')!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(20000));
+    expect(positions().slice(0, 6)).toEqual(before);
+    expect(host.querySelector('.demo-cursor')).toBeNull();
+    expect(live.notes).toHaveLength(4);
+    for (const [url, options] of request.mock.calls) {
+      expect(url).toBe('/api/showcase');
+      expect(options.method).toBeUndefined();
+    }
+  } finally { vi.useRealTimers(); }
+});
+
+it('leaves the live board still when reduced motion is enabled', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    } as unknown as MediaQueryList);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
+    await act(async () => root.render(h(Showcase, { darkMode: false })));
+    const original = host.textContent;
+    await act(async () => vi.advanceTimersByTimeAsync(10000));
+    expect(host.textContent).toBe(original);
+    expect(host.querySelector('.demo-cursor')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});

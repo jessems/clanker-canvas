@@ -67,6 +67,9 @@ export interface WhiteboardProps extends BoardOptions {
   fitKey?: number;
   /** Screen space to leave above notes on auto-fit. The canvas still fills its container. */
   fitTopInset?: number;
+  /** Reserve world space for incoming notes and render non-interactive annotations. */
+  fitBounds?: StickyNote[];
+  worldOverlay?: React.ReactNode;
   emptyHint?: string;
   style?: React.CSSProperties;
   className?: string;
@@ -87,7 +90,7 @@ function LocalWhiteboard(props: WhiteboardProps) {
 
 function Editor({
   board: editor, onChange, darkMode = false, cameraStorageKey,
-  animatingIds, highlightedIds, fitKey = 0, fitTopInset, emptyHint, style, className,
+  animatingIds, highlightedIds, fitKey = 0, fitTopInset, fitBounds, worldOverlay, emptyHint, style, className,
 }: WhiteboardProps & { board: CanvasBoard }) {
   const board = useBoardState(editor);
   const { canUndo, canRedo, pushHistory, createNote, updateNote, batchUpdateNotes,
@@ -217,8 +220,8 @@ function Editor({
   }, [camera, cameraStorageKey]);
 
   useLayoutEffect(() => {
-    if (!restoredCameraRef.current || fitKey > 0) fitViewToNotes(editor.getState().notes, fitTopInset);
-  }, [editor, fitKey, fitTopInset, fitViewToNotes]);
+    if (!restoredCameraRef.current || fitKey > 0) fitViewToNotes(fitBounds ?? editor.getState().notes, fitTopInset);
+  }, [editor, fitKey, fitTopInset, fitBounds, fitViewToNotes]);
 
   useEffect(() => () => activeGestureCancelRef.current?.(), [editor]);
 
@@ -1101,6 +1104,8 @@ function Editor({
                 />
               ))}
             </div>
+
+            {worldOverlay}
 
             {/* Smart alignment guides while dragging/resizing */}
             {snapGuides.map((g, gi) => {

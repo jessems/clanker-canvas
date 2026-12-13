@@ -12,7 +12,7 @@ Connect an MCP client to `https://clankercanvas.com/mcp`. Ask it to create a boa
 
 ## Homepage demo
 
-The homepage shows the current state of a dedicated board. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the homepage](docs/homepage.md).
+The homepage uses a dedicated board for a scripted demo of two agents adding and grouping notes. Visitors can move, add and edit notes in a temporary local copy. [Connect a bot and configure the homepage](docs/homepage.md).
 
 ## Run a workshop
 
