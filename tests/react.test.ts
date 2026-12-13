@@ -346,7 +346,7 @@ it.each(['canvas', 'note'])('keeps the homepage title when double-clicking a %s'
   expect(title.closest('[aria-hidden="true"], [hidden]')).toBeNull();
 });
 
-it('creates themed notes, sorts the live cards and yields to a visitor without writing to the server', async () => {
+it('swarms in bursts, keeps live notes and yields to visitors without writing to the server', async () => {
   vi.useFakeTimers();
   try {
     const live = createBoard({ title: 'A café for night owls', initialNotes: [
@@ -362,22 +362,21 @@ it('creates themed notes, sorts the live cards and yields to a visitor without w
     const positions = () => cards().map(el => el.style.transform);
     const start = positions();
     await act(async () => vi.advanceTimersByTimeAsync(3000));
-    expect(host.textContent).toContain('Scout · AI demo');
-    expect(host.textContent).toContain('Sorter · AI demo');
-    expect(host.textContent).toContain('Honey toast');
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(cards()).toHaveLength(6);
+    expect(host.querySelectorAll('.demo-cursor')).toHaveLength(8);
+    expect(cards()).toHaveLength(8);
     expect(positions()).not.toEqual(start);
-    const column = (id: string) => cards().find(el => el.dataset.noteId === id)!.style.transform.split(',')[0];
-    expect(column('a')).toBe(column('d'));
-    expect(column('b')).toBe(column('c'));
-    expect(column('a')).not.toBe(column('c'));
+    const firstBurst = positions();
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(positions()).not.toEqual(firstBurst);
     await act(async () => vi.advanceTimersByTimeAsync(30000));
-    expect(cards()).toHaveLength(6);
+    expect(cards()).toHaveLength(8);
+    for (const note of live.notes) {
+      expect(host.querySelector('[data-note-id="' + note.id + '"]')?.textContent).toBe(note.text);
+    }
     const before = positions();
     act(() => host.querySelector<HTMLButtonElement>('button[title^="Add sticky"]')!.click());
     await act(async () => vi.advanceTimersByTimeAsync(20000));
-    expect(positions().slice(0, 6)).toEqual(before);
+    expect(positions().slice(0, before.length)).toEqual(before);
     expect(host.querySelector('.demo-cursor')).toBeNull();
     expect(live.notes).toHaveLength(4);
     for (const [url, options] of request.mock.calls) {

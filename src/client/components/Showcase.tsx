@@ -2,9 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { LayoutNoteInput, StickyNote } from '@clanker-canvas/core';
 import { Whiteboard, useWhiteboard } from '@clanker-canvas/react';
 import { MousePointer2 } from 'lucide-react';
-import { planShowcase, swapInto } from '../showcasePlan.js';
-
-type Agent = 'Scout' | 'Sorter';
+import { agents, planShowcase, swarm, type Pointer } from '../showcasePlan.js';
 
 interface Snapshot {
   title: string;
@@ -32,7 +30,7 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
   const [inset, setInset] = useState<number>();
 
   const [source, setSource] = useState(() => board.getState());
-  const [cursors, setCursors] = useState<Partial<Record<Agent, StickyNote>>>({});
+  const [cursors, setCursors] = useState<Pointer[]>([]);
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const plan = useMemo(() => reduced ? undefined : planShowcase(source.title, source.notes), [source, reduced]);
 
@@ -46,56 +44,23 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
   useEffect(() => {
     if (editing || local.current) return;
     board.receive(source);
-    setCursors({});
+    setCursors([]);
     if (reduced) setMoving(undefined);
     if (!plan) return;
-    const { groups, aligned, slot } = plan;
+    const actions = swarm(plan.jobs, source.notes);
     let timer: number;
-    let notes = source.notes;
-    const point = (agent: Agent, note: StickyNote) => setCursors(old => ({ ...old, [agent]: note }));
-    const show = (next: StickyNote[]) => {
-      notes = next;
-      setMoving(new Set(notes.map(n => n.id)));
-      board.receive({ ...source, notes });
-    };
-
-    // Each beat is generated from the current source. Never commit demo operations.
-    function* work(): Generator<number, never> {
-      const headers = new Map<number, string>();
-      yield 650;
-      point('Scout', groups[0].header(0));
-      point('Sorter', notes[0]);
-      yield 600;
-      show(aligned);
-      yield 750;
-      for (let round = 0; ; round++) {
-        for (const { header, cards, col } of groups) {
-          const idea = header(round);
-          point('Scout', idea);
-          yield 650;
-          const previous = headers.get(col);
-          headers.set(col, idea.id);
-          show([...notes.filter(n => n.id !== previous), idea]);
-          yield 700;
-          for (let row = 0; row < cards.length; row++) {
-            const id = cards[(row + round) % cards.length].id;
-            const next = swapInto(notes, id, slot(col, row));
-            if (next === notes) continue;
-            point('Sorter', notes.find(n => n.id === id)!);
-            yield 650;
-            point('Sorter', next.find(n => n.id === id)!);
-            show(next);
-            yield 1200;
-          }
-        }
-        setCursors({});
-        yield 4800;
-      }
-    }
-    const actions = work();
     const tick = () => {
       if (local.current) return;
-      const delay = document.hidden ? 1000 : actions.next().value;
+      if (document.hidden) {
+        timer = window.setTimeout(tick, 1000);
+        return;
+      }
+      const { pointers, notes, delay } = actions.next().value;
+      setCursors(pointers);
+      if (notes) {
+        setMoving(new Set(notes.map(n => n.id)));
+        board.receive({ ...source, notes });
+      }
       timer = window.setTimeout(tick, delay);
     };
     tick();
@@ -165,15 +130,11 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
       </div>
       <Whiteboard board={board} fitTopInset={inset} fitBounds={plan?.bounds ?? source.notes} darkMode={darkMode}
         fitKey={fitKey} animatingIds={moving} worldOverlay={!editing && !reduced && (
-          (['Scout', 'Sorter'] as const).map(agent => {
-            const note = cursors[agent];
-            if (!note) return null;
-            const x = note.x + note.width * .52;
-            const y = note.y + note.height - 44;
-            return <div key={agent} aria-hidden="true" className={'demo-cursor ' + agent}
-              style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}>
-              <MousePointer2 size={28} stroke="white" fill="currentColor" strokeWidth={1.6}/>
-              <span>{agent} · AI demo</span>
+          cursors.map(({ x, y }, agent) => {
+            return <div key={agent} aria-hidden="true" className="demo-cursor"
+              style={{ color: agents[agent], transform: `translate3d(${x}px, ${y}px, 0)` }}>
+              <MousePointer2 size={24} stroke="white" fill="currentColor" strokeWidth={1.6}/>
+              {agent < 2 && <span style={{ background: agents[agent] }}>{agent ? 'Sorter' : 'Scout'} · AI demo</span>}
             </div>;
           })
         )}/>
