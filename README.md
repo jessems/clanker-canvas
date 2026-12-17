@@ -39,6 +39,12 @@ Install the [Clanker Canvas skill](skills/clanker-canvas) to make the full guide
 
 The skill files are the source for the server instructions and workshop prompts. Run `npm run build:packages` after editing them, then reconnect. Use the [workshop scenarios](docs/workshop-scenarios.md) to evaluate what a particular agent does with the guidance.
 
+## Walkthroughs
+
+A walkthrough is a narrated tour that sits on top of a board. Ask the agent to “make a two-minute walkthrough of this board”. It calls `set_walkthrough` with a title, an optional intro and steps. Each step pairs a caption with the elements to show. Send someone the returned `https://clankercanvas.com/<board>/walkthrough` link. The board opens, the intro plays and each step flies the camera to its elements while the rest of the board fades. The caption lights up word by word.
+
+Viewers can pause (tap the board or press Space), skip (swipe or use the arrow keys) and leave at any time (✕ or Esc) to explore the board. Phones get a bottom sheet with large captions. Desktops get a centered panel. The board header shows a **Walkthrough** button whenever the board has one. Only agents can save walkthroughs. Edits in the browser keep the walkthrough, and steps skip elements that were deleted. A walkthrough link is the board link, so whoever receives it can also edit the board.
+
 ## Reuse the whiteboard
 
 [Embed Clanker Canvas in another app](packages/README.md) with `@clanker-canvas/core` for local state, layout and agent context, `@clanker-canvas/react` for the editor, and optional `@clanker-canvas/mcp` for agent tools. Run `npm run pack:packages` to build installable tarballs. The [local MCP example](examples/local-mcp.mjs) saves a board to a JSON file.
@@ -68,6 +74,7 @@ For user journeys, agents default to `flow`. Steps run left to right in a horizo
 | `mutate_notes` | Incrementally add, edit, move, recolor, resize, or delete notes (or rename the board) live. |
 | `arrange_notes` | Re-arrange existing notes into a clean non-overlapping constellation without rewriting their text. |
 | `wait_for_user` | Only when the user asks the agent to wait. Blocks until the user clicks **Send** (shown while the agent waits); returns `{ status: "submitted", diff, spatial, notes }` or `{ status: "still_editing" }` after ~45s so the agent can seamlessly re-wait. |
+| `set_walkthrough` | Save a narrated tour of the board: a title, an optional intro and up to 40 steps, each with caption text and the element IDs to zoom to. Returns the `/<board>/walkthrough` link. `remove: true` deletes it. |
 
 ## Run locally
 

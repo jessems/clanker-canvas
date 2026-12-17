@@ -34,7 +34,7 @@ import { MobileNoteEditor } from './MobileNoteEditor.js';
 import { BoardMarker } from './BoardMarker.js';
 import { StickyNoteCard } from './StickyNoteCard.js';
 
-interface Camera {
+export interface Camera {
   x: number;
   y: number;
   zoom: number;
@@ -50,6 +50,23 @@ interface MarqueeBox {
   startY: number;
   currentX: number;
   currentY: number;
+}
+
+/** Screen space to keep clear around a focus, e.g. for captions over the board. */
+export interface FocusInsets {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
+/** Animate the camera to frame these elements (all elements when empty). Change `key` to move. */
+export interface CameraFocus {
+  key: number | string;
+  ids: readonly string[];
+  insets?: FocusInsets;
+  /** Milliseconds. 0 jumps. Reduced-motion users always jump. */
+  duration?: number;
 }
 
 interface PinchState {
@@ -72,6 +89,12 @@ export interface WhiteboardProps extends BoardOptions {
   /** Reserve world space for incoming notes and render non-interactive annotations. */
   fitBounds?: StickyNote[];
   worldOverlay?: React.ReactNode;
+  /** Fly the camera to a set of elements, e.g. for a walkthrough step. */
+  focus?: CameraFocus | null;
+  /** When set, every other element fades into the background. */
+  spotlightIds?: ReadonlySet<string> | null;
+  /** Hide the editing toolbar, e.g. while a walkthrough's panel sits over it. */
+  hideToolbar?: boolean;
   emptyHint?: string;
   style?: React.CSSProperties;
   className?: string;
@@ -79,6 +102,42 @@ export interface WhiteboardProps extends BoardOptions {
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2.4;
+/** Closest a focus zooms in, so a single note doesn't fill the screen. */
+const FOCUS_MAX_ZOOM = 1.5;
+
+/** The camera that frames `notes` inside the screen area left free by `insets`. */
+export function cameraForBounds(
+  notes: readonly StickyNote[],
+  width: number,
+  height: number,
+  insets: FocusInsets = {}
+): Camera {
+  const compact = width < 640;
+  const pad = compact ? 20 : 96;
+  const top = insets.top ?? pad;
+  const bottom = insets.bottom ?? pad;
+  const left = insets.left ?? pad;
+  const right = insets.right ?? pad;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const n of notes) {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.width);
+    maxY = Math.max(maxY, n.y + n.height);
+  }
+  const availW = Math.max(120, width - left - right);
+  const availH = Math.max(120, height - top - bottom);
+  const zoom = Math.min(FOCUS_MAX_ZOOM, Math.max(MIN_ZOOM,
+    Math.min(availW / Math.max(1, maxX - minX), availH / Math.max(1, maxY - minY))));
+  return {
+    x: left + availW / 2 - ((minX + maxX) / 2) * zoom,
+    y: top + availH / 2 - ((minY + maxY) / 2) * zoom,
+    zoom,
+  };
+}
 
 export function Whiteboard(props: WhiteboardProps) {
   if (props.board) return <Editor {...props} board={props.board} />;
@@ -92,7 +151,8 @@ function LocalWhiteboard(props: WhiteboardProps) {
 
 function Editor({
   board: editor, onChange, darkMode = false, cameraStorageKey,
-  animatingIds, highlightedIds, fitKey = 0, fitTopInset, fitBounds, worldOverlay, emptyHint, style, className,
+  animatingIds, highlightedIds, fitKey = 0, fitTopInset, fitBounds, worldOverlay, focus, spotlightIds, hideToolbar = false, emptyHint, style,
+  className,
 }: WhiteboardProps & { board: CanvasBoard }) {
   const board = useBoardState(editor);
   const { canUndo, canRedo, pushHistory, createNote, updateNote, batchUpdateNotes,
@@ -226,6 +286,69 @@ function Editor({
   }, [editor, fitKey, fitTopInset, fitBounds, fitViewToNotes]);
 
   useEffect(() => () => activeGestureCancelRef.current?.(), [editor]);
+
+  // ---- Focus: fly the camera to a set of elements ----
+  const flightRef = useRef<number | null>(null);
+  const stopFlight = useCallback(() => {
+    if (flightRef.current !== null) cancelAnimationFrame(flightRef.current);
+    flightRef.current = null;
+  }, []);
+  useEffect(() => stopFlight, [stopFlight]);
+  // Any pan, pinch or wheel takes the camera back from a flight in progress.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.addEventListener('pointerdown', stopFlight);
+    el.addEventListener('wheel', stopFlight, { passive: true });
+    return () => {
+      el.removeEventListener('pointerdown', stopFlight);
+      el.removeEventListener('wheel', stopFlight);
+    };
+  }, [stopFlight]);
+
+  const focusKey = focus?.key;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!focus || !el) return;
+    const all = editor.getState().notes;
+    if (all.length === 0) return;
+    const wanted = new Set(focus.ids);
+    const framed = all.filter((n) => wanted.has(n.id));
+    const target = cameraForBounds(framed.length ? framed : all, el.clientWidth, el.clientHeight, focus.insets);
+    const reduced = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduced ? 0 : focus.duration ?? 900;
+    stopFlight();
+    if (duration <= 0) {
+      setCamera(target);
+      return;
+    }
+    // Travel between world-space centers with zoom interpolated on a log scale, dipping
+    // out a little on long trips so the viewer keeps their bearings.
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    const from = cameraRef.current;
+    const center = (c: Camera) => ({ x: (w / 2 - c.x) / c.zoom, y: (h / 2 - c.y) / c.zoom });
+    const a = center(from);
+    const b = center(target);
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    const view = Math.hypot(w, h) / Math.min(from.zoom, target.zoom);
+    const dip = Math.min(0.45, distance / (view * 2.5));
+    const start = performance.now();
+    const frame = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const zoom = Math.exp(Math.log(from.zoom) + (Math.log(target.zoom) - Math.log(from.zoom)) * e)
+        * (1 - dip * Math.sin(Math.PI * e));
+      const cx = a.x + (b.x - a.x) * e;
+      const cy = a.y + (b.y - a.y) * e;
+      setCamera(t >= 1 ? target : { x: w / 2 - cx * zoom, y: h / 2 - cy * zoom, zoom });
+      flightRef.current = t < 1 ? requestAnimationFrame(frame) : null;
+    };
+    flightRef.current = requestAnimationFrame(frame);
+    // Only a new key starts a flight; the focus object is otherwise read as of that change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey, editor, stopFlight]);
 
   const notes = board.notes;
   // Undo can remove the selected note, including one still open for editing.
@@ -1113,9 +1236,18 @@ function Editor({
             <div className="pointer-events-auto">
               {notes.map((note) => {
                 const Element = elementKind(note) === 'note' ? StickyNoteCard : BoardMarker;
+                const dimmed = spotlightIds ? !spotlightIds.has(note.id) : false;
                 return (
-                <Element
+                // The wrapper only carries the spotlight fade; elements position themselves.
+                <div
                   key={note.id}
+                  style={spotlightIds !== undefined ? {
+                    opacity: dimmed ? 0.16 : 1,
+                    filter: dimmed ? 'saturate(0.4)' : undefined,
+                    transition: 'opacity 450ms ease, filter 450ms ease',
+                  } : undefined}
+                >
+                <Element
                   note={note}
                   darkMode={darkMode}
                   isMobile={isMobile}
@@ -1141,6 +1273,7 @@ function Editor({
                     });
                   }}
                 />
+                </div>
                 );
               })}
             </div>
@@ -1255,6 +1388,7 @@ function Editor({
         {/* Mobile Floating Bottom Dock (< 640px) — single-row, thumb-sized controls */}
         <footer
           hidden={isMobile && !!editingNote}
+          style={hideToolbar ? { display: 'none' } : undefined}
           className="pointer-events-none absolute right-2 bottom-[max(0.875rem,env(safe-area-inset-bottom))] left-2 z-40 flex flex-col items-center gap-2 @min-[640px]:hidden"
         >
           {/* Popover color swatch strip */}
@@ -1365,7 +1499,10 @@ function Editor({
         </footer>
 
         {/* Desktop Bottom Floating Studio Toolbar (>= 640px) */}
-        <footer className="pointer-events-none absolute right-4 bottom-5 left-4 z-40 hidden items-center justify-center @min-[640px]:flex">
+        <footer
+          style={hideToolbar ? { display: 'none' } : undefined}
+          className="pointer-events-none absolute right-4 bottom-5 left-4 z-40 hidden items-center justify-center @min-[640px]:flex"
+        >
           <div className="studio-panel pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl px-2.5 py-1.5">
             {/* Add Note */}
             <button

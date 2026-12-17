@@ -406,3 +406,54 @@ it('leaves the live board still when reduced motion is enabled', async () => {
     expect(host.querySelector('.demo-cursor')).toBeNull();
   } finally { vi.useRealTimers(); }
 });
+
+it('plays a walkthrough from its link: intro, spotlighted steps, then back to the board', () => {
+  let socket: EventTarget;
+  class TestSocket extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    send = vi.fn();
+    close = vi.fn();
+    constructor() { super(); socket = this; }
+  }
+  vi.stubGlobal('WebSocket', TestSocket);
+  window.history.replaceState({}, '', '/tourboard/walkthrough');
+  const board = createBoard({ id: 'tourboard', title: 'Roadmap', initialNotes: [
+    { id: 'one', text: 'Discovery', x: 0, y: 0 }, { id: 'two', text: 'Delivery', x: 600, y: 0 },
+  ] });
+  board.setWalkthrough({ title: 'Roadmap tour', intro: 'Two stops.', steps: [
+    { text: 'We start with discovery.', focus: ['one'] }, { text: 'Then we deliver.', focus: ['two'] },
+  ] });
+  act(() => root.render(h(WhiteboardView, {
+    boardId: 'tourboard', startWalkthrough: true, darkMode: false, onGoHome: vi.fn(), onToggleDarkMode: vi.fn(),
+  })));
+  act(() => {
+    socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+      type: 'board:init', board: board.getState(), agentWaiting: false, hasPendingChanges: false,
+    }) }));
+  });
+  const dialog = () => host.querySelector('[role="dialog"]');
+  const opacity = (id: string) => (host.querySelector(`[data-note-id="${id}"]`)!.parentElement as HTMLElement).style.opacity;
+  expect(dialog()?.textContent).toContain('Roadmap tour');
+  expect(dialog()?.textContent).toContain('2 stops');
+  expect(host.querySelector('header')!.hidden).toBe(true);
+  const undo = () => host.querySelector<HTMLElement>('button[title^="Undo"]')!.closest('footer')!;
+  expect(undo().style.display).toBe('none');
+
+  act(() => host.querySelector<HTMLButtonElement>('[role="dialog"] button:not([title])')!.click());
+  expect(dialog()?.textContent).toContain('1 / 2');
+  expect(dialog()?.textContent).toContain('We start with discovery.');
+  expect([opacity('one'), opacity('two')]).toEqual(['1', '0.16']);
+
+  act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); });
+  expect(dialog()?.textContent).toContain('2 / 2');
+  expect([opacity('one'), opacity('two')]).toEqual(['0.16', '1']);
+
+  act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  expect(dialog()).toBeNull();
+  expect(window.location.pathname).toBe('/tourboard');
+  expect([opacity('one'), opacity('two')]).toEqual(['1', '1']);
+  expect(host.querySelector('header')!.hidden).toBe(false);
+  expect(undo().style.display).toBe('');
+  expect(host.querySelector('button[title^="Play the walkthrough"]')).not.toBeNull();
+});

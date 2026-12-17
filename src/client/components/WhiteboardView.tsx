@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Moon, Send, Sun } from 'lucide-react';
-import { Whiteboard, useBoardState, useWhiteboard } from '@clanker-canvas/react';
+import { Check, Copy, Moon, Play, Send, Sun } from 'lucide-react';
+import {
+  Whiteboard, WalkthroughOverlay, useBoardState, useWalkthroughPlayer, useWhiteboard,
+} from '@clanker-canvas/react';
 import { useBoardSocket } from '../hooks/useBoardSocket.js';
 import { rememberBoard } from '../recentBoards.js';
 
 interface WhiteboardViewProps {
   boardId: string;
+  /** Opened from `/<board>/walkthrough`: play the walkthrough as soon as the board loads. */
+  startWalkthrough?: boolean;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onGoHome: () => void;
@@ -13,6 +17,7 @@ interface WhiteboardViewProps {
 
 export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   boardId,
+  startWalkthrough = false,
   darkMode,
   onToggleDarkMode,
   onGoHome,
@@ -26,6 +31,24 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   const board = ready ? state : null;
   const [copiedUrl, setCopiedUrl] = useState(false);
   const { setTitle } = editor;
+
+  // The address bar shows the walkthrough link while it plays, so it can be copied and shared.
+  const walkthrough = board?.walkthrough;
+  const player = useWalkthroughPlayer(walkthrough, {
+    autoStart: startWalkthrough,
+    onExit: () => window.history.replaceState({}, '', `/${boardId}`),
+  });
+  useEffect(() => {
+    if (player.active) window.history.replaceState({}, '', `/${boardId}/walkthrough`);
+  }, [player.active, boardId]);
+  const [missingWalkthrough, setMissingWalkthrough] = useState(false);
+  useEffect(() => {
+    if (!startWalkthrough || !ready || walkthrough) return;
+    window.history.replaceState({}, '', `/${boardId}`);
+    setMissingWalkthrough(true);
+    const timer = window.setTimeout(() => setMissingWalkthrough(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [startWalkthrough, ready, walkthrough, boardId]);
 
   // Remember this board for the "Recent boards" list on the front page.
   const recentTitle = board?.title;
@@ -55,11 +78,22 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
           animatingIds={animatingIds}
           highlightedIds={highlightedIds}
           fitKey={fitKey}
+          focus={player.focus}
+          spotlightIds={player.spotlight}
+          hideToolbar={player.active}
           emptyHint="Double-click anywhere to drop a sticky note, or share this link with your AI agent to populate a constellation."
         />
       )}
       {/* Subtle Floating Top Bar — compact & safe-area aware on phones */}
-      <header className="pointer-events-none absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-40 flex items-center justify-between gap-2 sm:top-4 sm:right-4 sm:left-4 sm:gap-3">
+      <WalkthroughOverlay player={player} boardTitle={board?.title} darkMode={darkMode} />
+      {missingWalkthrough && (
+        <div className="pointer-events-none absolute top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] right-3 left-3 z-50 flex justify-center sm:top-16">
+          <p role="status" className="studio-panel rounded-xl px-3.5 py-2.5 text-[13px] text-[var(--ink-primary)]">
+            This board doesn&rsquo;t have a walkthrough yet.
+          </p>
+        </div>
+      )}
+      <header hidden={player.active} className="pointer-events-none absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 left-3 z-40 flex items-center justify-between gap-2 sm:top-4 sm:right-4 sm:left-4 sm:gap-3">
         {/* Left: Home icon + editable board title */}
         <div className="studio-panel pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2 py-1.5 sm:max-w-xs sm:flex-initial sm:gap-2 sm:px-2.5">
           <button
@@ -101,6 +135,18 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
 
         {/* Right: Copy URL + Theme toggle + agent sync status (Send button only while an agent waits) */}
         <div className="studio-panel pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl p-1 sm:gap-1.5 sm:p-1.5">
+          {walkthrough && (
+            <button
+              type="button"
+              onClick={player.start}
+              title={`Play the walkthrough: ${walkthrough.title || board?.title || ''}`}
+              className="flex h-9 w-9 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold text-[var(--ink-primary)] transition hover:bg-black/5 sm:h-8 sm:w-auto sm:px-2.5 dark:hover:bg-white/10"
+            >
+              <Play className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+              <span className="hidden sm:inline">Walkthrough</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopyUrl}

@@ -9,10 +9,16 @@ function getBoardIdFromPath(pathname: string): string | null {
   return isValidBoardSlug(seg) ? seg : null;
 }
 
+/** `/<board>/walkthrough` opens the board and plays its walkthrough. */
+function isWalkthroughPath(pathname: string): boolean {
+  return pathname.replace(/^\/+|\/+$/g, '').split('/')[1] === 'walkthrough';
+}
+
 export const App: React.FC = () => {
   const [boardId, setBoardId] = useState<string | null>(() =>
     getBoardIdFromPath(window.location.pathname)
   );
+  const [startWalkthrough] = useState(() => isWalkthroughPath(window.location.pathname));
   useEffect(() => {
     document.title = boardId ? 'Join a shared whiteboard on Clanker Canvas' : 'Clanker Canvas — Think together with AI';
   }, [boardId]);
@@ -65,6 +71,7 @@ export const App: React.FC = () => {
       <WhiteboardView
         key={boardId}
         boardId={boardId}
+        startWalkthrough={startWalkthrough}
         darkMode={darkMode}
         onToggleDarkMode={toggleDarkMode}
         onGoHome={navigateHome}

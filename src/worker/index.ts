@@ -163,8 +163,8 @@ export default {
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       if (pathname === '/') return sharePage(request, env);
-      const slug = pathname.match(/^\/([^/]+)\/?$/)?.[1];
-      if (slug && isValidBoardSlug(slug)) return sharePage(request, env, slug);
+      const match = pathname.match(/^\/([^/]+)(\/walkthrough)?\/?$/);
+      if (match && isValidBoardSlug(match[1])) return sharePage(request, env, match[1], Boolean(match[2]));
     }
 
     // Serve other static assets and SPA fallbacks.
