@@ -117,6 +117,65 @@ function boxesOverlap(
   );
 }
 
+const SETTLE_GAP = 16;
+
+function intersects(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number }
+): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** Pairs of elements whose boxes overlap, so text on one hides part of the other. */
+export function countOverlaps(elements: StickyNote[]): number {
+  let count = 0;
+  elements.forEach((a, i) => {
+    for (const b of elements.slice(i + 1)) if (intersects(a, b)) count++;
+  });
+  return count;
+}
+
+/**
+ * Moves the `movable` elements down, never sideways, until none overlaps another element.
+ *
+ * Agents place elements by coordinates without seeing rendered sizes (a note is at
+ * least 160 px tall unless they set a height), so a stack of notes, or a release line
+ * under a row of notes, can land on the notes above it. Elements that share a y form a
+ * row and move together, and each move carries over to the rows below, so columns, rows,
+ * spacing and the order of story map slices stay intact. Other elements stay put.
+ */
+export function settleOverlaps(elements: StickyNote[], movable: ReadonlySet<string>): StickyNote[] {
+  const placed = elements.filter((e) => !movable.has(e.id));
+  const rows = new Map<number, StickyNote[]>();
+  for (const e of elements) {
+    if (movable.has(e.id)) rows.set(e.y, [...(rows.get(e.y) ?? []), e]);
+  }
+  const settled = new Map<string, StickyNote>();
+  let offset = 0;
+  for (const y of [...rows.keys()].sort((a, b) => a - b)) {
+    const row = rows.get(y)!.map((e) => ({ ...e, y: e.y + offset }));
+    let shift = 0;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const e of row) {
+        for (const other of placed) {
+          if (intersects({ ...e, y: e.y + shift }, other)) {
+            shift = other.y + other.height + SETTLE_GAP - e.y;
+            moved = true;
+          }
+        }
+      }
+    }
+    for (const e of row) {
+      e.y += shift;
+      placed.push(e);
+      settled.set(e.id, e);
+    }
+    offset += shift;
+  }
+  return elements.map((e) => settled.get(e.id) ?? e);
+}
+
 /**
  * Finds a clean non-overlapping coordinate near an anchor point (or board bounds).
  */
@@ -228,7 +287,7 @@ export function layoutConstellation(
         : findOpenPosition(placed, width, height, { x: origin.x, y: origin.y });
       placed.push(makeNote(input, pos.x, pos.y, idx + 1, now));
     });
-    return placed;
+    return settleOverlaps(placed, new Set(placed.map((e) => e.id)));
   }
 
   // Structured layouts arrange sticky notes only. Labels and lines keep explicit
@@ -250,7 +309,7 @@ export function layoutConstellation(
         placed.push(makeNote(input, pos.x, pos.y, placed.length + 1, now));
       }
     }
-    return placed;
+    return settleOverlaps(placed, new Set(placed.slice(notes.length).map((e) => e.id)));
   }
   return layoutNotes(inputs, mode, origin, now);
 }

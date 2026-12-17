@@ -1,4 +1,4 @@
-import { estimateElementHeight, findOpenPosition, layoutConstellation, placeLine } from './layout.js';
+import { estimateElementHeight, findOpenPosition, layoutConstellation, placeLine, settleOverlaps } from './layout.js';
 import {
   clampElementDimensions, elementKind, generateNoteId, normalizeColor,
   type StickyNote, type LayoutMode, type LayoutNoteInput,
@@ -112,7 +112,10 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation) {
     }
   }
 
-  const nextNotes = Array.from(notesMap.values()).sort((a, b) => a.zIndex - b.zIndex);
+  // New elements never cover existing ones: overlapping additions move down. Updates
+  // (including moves people make) keep their positions.
+  const nextNotes = settleOverlaps(Array.from(notesMap.values()), new Set(addedIds))
+    .sort((a, b) => a.zIndex - b.zIndex);
   return { notes: nextNotes, addedIds, updatedIds, deletedIds };
 }
 

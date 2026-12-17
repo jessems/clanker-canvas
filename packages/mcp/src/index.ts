@@ -32,7 +32,7 @@ const KindSchema = z
 
 const SizeDescription = {
   width: 'Optional width in pixels. Notes 150-640 (default 220), text 80-1600 (default 260), lines 120-8000 (default: span the content).',
-  height: 'Optional height in pixels. Notes 100-640 (default auto), text 32-480 (default auto). Lines have a fixed height.',
+  height: 'Optional height in pixels. Notes 100-640 (default: fits the text, at least 160), text 32-480 (default: fits the text). Elements you add on top of others move down until they no longer overlap. Lines have a fixed height.',
 };
 
 const LayoutNoteInputSchema = z.object({
