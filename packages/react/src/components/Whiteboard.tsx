@@ -6,7 +6,9 @@ import {
   Pencil,
   Plus,
   Redo2,
+  SeparatorHorizontal,
   Trash2,
+  Type,
   Undo2,
   X,
 } from 'lucide-react';
@@ -14,11 +16,10 @@ import {
   DEFAULT_NOTE_HEIGHT,
   DEFAULT_NOTE_WIDTH,
   generateNoteId,
-  MAX_NOTE_HEIGHT,
-  MAX_NOTE_WIDTH,
-  MIN_NOTE_HEIGHT,
-  MIN_NOTE_WIDTH,
+  ELEMENT_SIZE,
+  elementKind,
   NOTE_COLORS,
+  type ElementKind,
   type NoteColor,
   type StickyNote,
   type BoardOptions,
@@ -30,6 +31,7 @@ import { useBoardState, useWhiteboard } from '../hooks.js';
 import { NOTE_PALETTE } from '../palette.js';
 import { MobileHistory } from './MobileHistory.js';
 import { MobileNoteEditor } from './MobileNoteEditor.js';
+import { BoardMarker } from './BoardMarker.js';
 import { StickyNoteCard } from './StickyNoteCard.js';
 
 interface Camera {
@@ -289,6 +291,40 @@ function Editor({
     const jitter = (notesRef.current.length % 5) * 20 - 40;
     addNoteAt(cx + jitter, cy + jitter);
   }, [addNoteAt]);
+
+  /** Add a text label or a release line where the user is looking, then name it. */
+  const addMarkerCenter = useCallback(
+    (kind: Exclude<ElementKind, 'note'>) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      const cam = cameraRef.current;
+      const viewW = (rect?.width ?? 900) / cam.zoom;
+      const left = -cam.x / cam.zoom;
+      const cy = ((rect?.height ?? 600) / 2 - cam.y) / cam.zoom;
+      const size = ELEMENT_SIZE[kind];
+      // Lines span most of the visible width; labels use their default size, centred.
+      const width = kind === 'line'
+        ? Math.round(Math.min(size.maxWidth, Math.max(size.minWidth, viewW - 160 / cam.zoom)))
+        : size.defaultWidth;
+      const now = Date.now();
+      const note: StickyNote = {
+        id: generateNoteId(),
+        kind,
+        text: '',
+        x: Math.round(kind === 'line' ? left + (viewW - width) / 2 : left + viewW / 2 - width / 2),
+        y: Math.round(cy - size.defaultHeight / 2),
+        width,
+        height: size.defaultHeight,
+        color: 'sand',
+        zIndex: nextZIndex(),
+        createdAt: now,
+        updatedAt: now,
+      };
+      createNote(note);
+      setSelectedIds(new Set([note.id]));
+      setEditingNoteId(note.id);
+    },
+    [createNote, nextZIndex]
+  );
 
   const duplicateSelected = useCallback(() => {
     const ids = selectedIdsRef.current;
@@ -894,8 +930,9 @@ function Editor({
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || pinchStateRef.current) return;
         const zoom = cameraRef.current.zoom;
-        const clampW = (w: number) => Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, w));
-        const clampH = (h: number) => Math.min(MAX_NOTE_HEIGHT, Math.max(MIN_NOTE_HEIGHT, h));
+        const size = ELEMENT_SIZE[elementKind(note)];
+        const clampW = (w: number) => Math.min(size.maxWidth, Math.max(size.minWidth, w));
+        const clampH = (h: number) => Math.min(size.maxHeight, Math.max(size.minHeight, h));
         let nextW = Math.round(clampW(startW + (ev.clientX - startX) / zoom));
         let nextH = Math.round(clampH(startH + (ev.clientY - startY) / zoom));
 
@@ -1074,8 +1111,10 @@ function Editor({
             className="pointer-events-none absolute top-0 left-0 h-0 w-0"
           >
             <div className="pointer-events-auto">
-              {notes.map((note) => (
-                <StickyNoteCard
+              {notes.map((note) => {
+                const Element = elementKind(note) === 'note' ? StickyNoteCard : BoardMarker;
+                return (
+                <Element
                   key={note.id}
                   note={note}
                   darkMode={darkMode}
@@ -1102,7 +1141,8 @@ function Editor({
                     });
                   }}
                 />
-              ))}
+                );
+              })}
             </div>
 
             {worldOverlay}
@@ -1336,6 +1376,26 @@ function Editor({
             >
               <Plus className="h-4 w-4" />
               <span>Note</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addMarkerCenter('text')}
+              title="Add a text label"
+              aria-label="Add text label"
+              className="flex h-8 items-center gap-1 rounded-xl px-2.5 text-[13px] font-semibold text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10"
+            >
+              <Type className="h-4 w-4" />
+              <span>Text</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addMarkerCenter('line')}
+              title="Add a line, e.g. to mark a release"
+              aria-label="Add line"
+              className="flex h-8 items-center gap-1 rounded-xl px-2.5 text-[13px] font-semibold text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10"
+            >
+              <SeparatorHorizontal className="h-4 w-4" />
+              <span>Line</span>
             </button>
 
             {/* 7 Curated Color Swatches */}

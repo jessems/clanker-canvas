@@ -29,6 +29,7 @@ If your client has an MCP prompt picker, choose a workshop and optionally supply
 - [`affinity-mapping`](skills/clanker-canvas/references/affinity-mapping.md) starts with observations, invites people to group them and checks what the groups mean.
 - [`retrospective`](skills/clanker-canvas/references/retrospective.md) takes a team from events to a small experiment with an owner and review date.
 - [`card-sorting`](skills/clanker-canvas/references/card-sorting.md) starts an open sort with a neutral grid and lets the participant name the categories.
+- [`story-mapping`](skills/clanker-canvas/references/story-mapping.md) starts from the story map template, builds the backbone with the user and slices stories into releases.
 
 Board results include a `guidance` array with suggestions about long notes, crowding and recent moves. Clanker Canvas computes these from text length, positions and changes without making extra model calls. Suggestions leave notes untouched. Clients decide how to surface instructions and prompts.
 

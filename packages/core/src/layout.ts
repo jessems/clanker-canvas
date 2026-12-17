@@ -1,5 +1,9 @@
 import {
+  clampElementDimensions,
   clampNoteDimensions,
+  elementKind,
+  ELEMENT_SIZE,
+  type ElementKind,
   DEFAULT_NOTE_HEIGHT,
   DEFAULT_NOTE_WIDTH,
   generateNoteId,
@@ -36,6 +40,44 @@ function estimateHeight(text: string, width: number, explicitHeight?: number): n
   return clampNoteDimensions(width, Math.max(DEFAULT_NOTE_HEIGHT, Math.min(340, needed))).height;
 }
 
+/** Height for an element of the given kind, estimated from its text unless set explicitly. */
+export function estimateElementHeight(
+  kind: ElementKind,
+  text: string,
+  width: number,
+  explicitHeight?: number
+): number {
+  if (kind === 'note') return estimateHeight(text, width, explicitHeight);
+  if (kind === 'line') return ELEMENT_SIZE.line.defaultHeight;
+  if (typeof explicitHeight === 'number' && Number.isFinite(explicitHeight)) {
+    return clampElementDimensions('text', width, explicitHeight).height;
+  }
+  // Text labels render at ~20px with ~28px line height.
+  const charsPerLine = Math.max(8, Math.floor((width - 16) / 11));
+  const lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / charsPerLine)), 0);
+  return clampElementDimensions('text', width, 16 + lines * 28).height;
+}
+
+/** Where a release line goes by default: just below all content, spanning its width. */
+export function placeLine(
+  existing: StickyNote[],
+  width?: number
+): { x: number; y: number; width: number } {
+  const content = existing.filter((n) => elementKind(n) !== 'line');
+  const all = content.length ? content : existing;
+  if (all.length === 0) {
+    return { x: 80, y: 80, width: clampElementDimensions('line', width).width };
+  }
+  const minX = Math.min(...all.map((n) => n.x));
+  const maxX = Math.max(...all.map((n) => n.x + n.width));
+  const maxY = Math.max(...existing.map((n) => n.y + n.height));
+  return {
+    x: Math.round(minX - 40),
+    y: Math.round(maxY + NOTE_GAP),
+    width: clampElementDimensions('line', width ?? maxX - minX + 80).width,
+  };
+}
+
 function makeNote(
   input: LayoutNoteInput,
   x: number,
@@ -44,10 +86,12 @@ function makeNote(
   now: number,
   fallbackColor: NoteColor = 'yellow'
 ): StickyNote {
-  const { width } = clampNoteDimensions(input.width, input.height);
-  const height = estimateHeight(input.text, width, input.height);
+  const kind = elementKind(input);
+  const { width } = clampElementDimensions(kind, input.width, input.height);
+  const height = estimateElementHeight(kind, input.text, width, input.height);
   return {
     id: input.id?.trim() || generateNoteId(),
+    ...(kind === 'note' ? {} : { kind }),
     text: input.text,
     x: Math.round(x),
     y: Math.round(y),
@@ -170,9 +214,15 @@ export function layoutConstellation(
   if (mode === 'freeform') {
     const placed: StickyNote[] = [];
     inputs.forEach((input, idx) => {
-      const { width } = clampNoteDimensions(input.width, input.height);
-      const height = estimateHeight(input.text, width, input.height);
+      const kind = elementKind(input);
+      const { width } = clampElementDimensions(kind, input.width, input.height);
+      const height = estimateElementHeight(kind, input.text, width, input.height);
       const hasCoords = typeof input.x === 'number' && typeof input.y === 'number';
+      if (kind === 'line' && !hasCoords) {
+        const line = placeLine(placed, input.width);
+        placed.push(makeNote({ ...input, width: line.width }, line.x, input.y ?? line.y, idx + 1, now));
+        return;
+      }
       const pos = hasCoords
         ? { x: input.x!, y: input.y! }
         : findOpenPosition(placed, width, height, { x: origin.x, y: origin.y });
@@ -180,6 +230,38 @@ export function layoutConstellation(
     });
     return placed;
   }
+
+  // Structured layouts arrange sticky notes only. Labels and lines keep explicit
+  // coordinates, or are placed after the notes (lines below them, spanning their width).
+  const others = inputs.filter((i) => elementKind(i) !== 'note');
+  if (others.length > 0) {
+    const notes = layoutNotes(inputs.filter((i) => elementKind(i) === 'note'), mode, origin, now);
+    const placed = [...notes];
+    for (const input of others) {
+      const kind = elementKind(input);
+      const { width } = clampElementDimensions(kind, input.width, input.height);
+      const height = estimateElementHeight(kind, input.text, width, input.height);
+      const hasCoords = typeof input.x === 'number' && typeof input.y === 'number';
+      if (kind === 'line' && !hasCoords) {
+        const line = placeLine(placed, input.width);
+        placed.push(makeNote({ ...input, width: line.width }, line.x, input.y ?? line.y, placed.length + 1, now));
+      } else {
+        const pos = hasCoords ? { x: input.x!, y: input.y! } : findOpenPosition(placed, width, height, origin);
+        placed.push(makeNote(input, pos.x, pos.y, placed.length + 1, now));
+      }
+    }
+    return placed;
+  }
+  return layoutNotes(inputs, mode, origin, now);
+}
+
+function layoutNotes(
+  inputs: LayoutNoteInput[],
+  mode: LayoutMode,
+  origin: { x: number; y: number },
+  now: number
+): StickyNote[] {
+  if (inputs.length === 0) return [];
 
   if (mode === 'grid') {
     const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(inputs.length))));

@@ -22,6 +22,8 @@ When creating notes, use one `group` per journey, even for a single journey. Omi
 
 Use `grid` for neutral sorting, `columns` for comparisons or retrospectives, `clusters` for established themes, `radial` for a central question (first note) and its branches, and `freeform` for explicit coordinates.
 
+Besides sticky notes, set `kind` to `text` for a free-standing label such as a column heading, or to `line` for a horizontal divider with an optional label, such as a release line in a story map. Lines span the board below everything unless you give `x`, `y` and `width`. Only sticky notes form spatial groups. Relate notes to labels and lines by their coordinates.
+
 ## Connecting
 
 Use the user's existing connection when available. The hosted server at `https://clankercanvas.com/mcp` accepts a URL or slug as `boardId`. Share a new board's URL only with intended participants. Anyone with the link can edit. Only use `wait_for_user` if explicitly asked to wait.
@@ -35,5 +37,6 @@ Read the matching guide when running an exercise.
 - [Affinity mapping](references/affinity-mapping.md) for finding themes in observations.
 - [Guided retrospective](references/retrospective.md) for learning from a shared experience and agreeing on an experiment.
 - [Card sorting](references/card-sorting.md) for discovering how someone organizes a set of items.
+- [Story mapping](references/story-mapping.md) for laying out a user journey and slicing it into releases. `create_board` with `template: "story-map"` starts one.
 
 Group names affect layout during placement. They do not produce visible column headings. Use heading notes when participants need labels. Keep note IDs stable so conclusions can be traced to the original cards.

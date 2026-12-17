@@ -17,6 +17,33 @@ export const MIN_NOTE_HEIGHT = 100;
 export const MAX_NOTE_WIDTH = 640;
 export const MAX_NOTE_HEIGHT = 640;
 
+/**
+ * Board element kinds. Every element shares the note shape (position, size, text, color).
+ * - note: a sticky note.
+ * - text: a free-standing text label without a card (e.g. a column heading).
+ * - line: a horizontal divider with an optional label (e.g. a release line in a story map).
+ */
+export const ELEMENT_KINDS = ['note', 'text', 'line'] as const;
+export type ElementKind = (typeof ELEMENT_KINDS)[number];
+
+/** Height of a line element's box: room for its label above the rule. */
+export const LINE_ELEMENT_HEIGHT = 36;
+
+export const ELEMENT_SIZE: Record<ElementKind, {
+  minWidth: number; maxWidth: number; minHeight: number; maxHeight: number;
+  defaultWidth: number; defaultHeight: number;
+}> = {
+  note: {
+    minWidth: MIN_NOTE_WIDTH, maxWidth: MAX_NOTE_WIDTH, minHeight: MIN_NOTE_HEIGHT, maxHeight: MAX_NOTE_HEIGHT,
+    defaultWidth: DEFAULT_NOTE_WIDTH, defaultHeight: DEFAULT_NOTE_HEIGHT,
+  },
+  text: { minWidth: 80, maxWidth: 1600, minHeight: 32, maxHeight: 480, defaultWidth: 260, defaultHeight: 44 },
+  line: {
+    minWidth: 120, maxWidth: 8000, minHeight: LINE_ELEMENT_HEIGHT, maxHeight: LINE_ELEMENT_HEIGHT,
+    defaultWidth: 1200, defaultHeight: LINE_ELEMENT_HEIGHT,
+  },
+};
+
 export const LAYOUT_MODES = [
   'clusters',
   'columns',
@@ -30,6 +57,8 @@ export type LayoutMode = (typeof LAYOUT_MODES)[number];
 
 export interface StickyNote {
   id: string;
+  /** Element kind. Absent means 'note' (boards saved before kinds existed). */
+  kind?: ElementKind;
   text: string;
   x: number;
   y: number;
@@ -74,6 +103,7 @@ export interface NoteChangeDetail {
 
 export interface NoteDiffEntry {
   id: string;
+  kind?: ElementKind;
   text: string;
   color: NoteColor;
   x: number;
@@ -83,6 +113,7 @@ export interface NoteDiffEntry {
 
 export interface DeletedNoteEntry {
   id: string;
+  kind?: ElementKind;
   text: string;
   color: NoteColor;
   x: number;
@@ -141,6 +172,7 @@ export interface HandoffPayload {
 
 export interface LayoutNoteInput {
   id?: string;
+  kind?: ElementKind;
   text: string;
   color?: NoteColor;
   group?: string;
@@ -187,6 +219,28 @@ export function clampNoteDimensions(width?: number, height?: number): { width: n
   const h = typeof height === 'number' && Number.isFinite(height)
     ? Math.round(Math.min(MAX_NOTE_HEIGHT, Math.max(MIN_NOTE_HEIGHT, height)))
     : DEFAULT_NOTE_HEIGHT;
+  return { width: w, height: h };
+}
+
+export function elementKind(element: { kind?: string | null }): ElementKind {
+  return element.kind && (ELEMENT_KINDS as readonly string[]).includes(element.kind)
+    ? (element.kind as ElementKind)
+    : 'note';
+}
+
+/** Clamp an element's size to the limits of its kind (lines have a fixed height). */
+export function clampElementDimensions(
+  kind: ElementKind,
+  width?: number,
+  height?: number
+): { width: number; height: number } {
+  const size = ELEMENT_SIZE[kind];
+  const w = typeof width === 'number' && Number.isFinite(width)
+    ? Math.round(Math.min(size.maxWidth, Math.max(size.minWidth, width)))
+    : size.defaultWidth;
+  const h = typeof height === 'number' && Number.isFinite(height)
+    ? Math.round(Math.min(size.maxHeight, Math.max(size.minHeight, height)))
+    : size.defaultHeight;
   return { width: w, height: h };
 }
 

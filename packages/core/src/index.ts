@@ -6,3 +6,4 @@ export * from './layout.js';
 export * from './snapping.js';
 export * from './mutations.js';
 export * from './board.js';
+export * from './templates.js';

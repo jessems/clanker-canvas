@@ -1,4 +1,5 @@
 import type { SpatialAnalysis, SpatialCluster, StickyNote } from './types.js';
+import { elementKind } from './types.js';
 
 /**
  * Edge-to-edge Euclidean distance between two axis-aligned rectangles.
@@ -59,8 +60,33 @@ function truncate(text: string, maxLen = 40): string {
  * 160px+ apart) distinct.
  */
 export function detectSpatialClusters(
-  notes: StickyNote[],
+  elements: StickyNote[],
   gapThreshold = 110
+): SpatialAnalysis {
+  // Only sticky notes form clusters. A wide release line or a heading would otherwise
+  // bridge unrelated groups; they are listed separately in the summary.
+  const notes = elements.filter((e) => elementKind(e) === 'note');
+  const markers = describeMarkers(elements);
+  const analysis = clusterNotes(notes, gapThreshold);
+  return markers ? { ...analysis, summary: `${analysis.summary}\n${markers}` } : analysis;
+}
+
+/** Text labels and lines, top to bottom, so an agent can relate notes to them by y. */
+function describeMarkers(elements: StickyNote[]): string {
+  const items = elements
+    .filter((e) => elementKind(e) !== 'note')
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((e) => {
+      const kind = elementKind(e) === 'line' ? 'Line' : 'Text label';
+      const span = elementKind(e) === 'line' ? `, x ${Math.round(e.x)}–${Math.round(e.x + e.width)}` : `, x ${Math.round(e.x)}`;
+      return `- ${kind} "${truncate(e.text)}" at y ${Math.round(e.y)}${span}`;
+    });
+  return items.length ? `Labels and lines (top to bottom):\n${items.join('\n')}` : '';
+}
+
+function clusterNotes(
+  notes: StickyNote[],
+  gapThreshold: number
 ): SpatialAnalysis {
   if (notes.length === 0) {
     return {

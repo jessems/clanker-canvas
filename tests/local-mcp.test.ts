@@ -43,7 +43,7 @@ describe('local board MCP tools', () => {
     board.updateNote('one', { text: 'Unsure about billing' });
     const state = board.getState();
     const { prompts } = await client.listPrompts();
-    expect(prompts.map(p => p.name).sort()).toEqual(['affinity-mapping', 'card-sorting', 'retrospective']);
+    expect(prompts.map(p => p.name).sort()).toEqual(['affinity-mapping', 'card-sorting', 'retrospective', 'story-mapping']);
     for (const { name } of prompts) {
       const prompt = await client.getPrompt({ name, arguments: { topic: 'Signup flow' } });
       const guide = readFileSync(new URL('../skills/clanker-canvas/references/' + name + '.md', import.meta.url), 'utf8').trim();

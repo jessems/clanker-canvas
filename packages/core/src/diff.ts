@@ -7,12 +7,27 @@ import type {
   NoteDiffEntry,
   StickyNote,
 } from './types.js';
+import { elementKind } from './types.js';
 
 const MOVE_EPSILON = 2;
 const SIZE_EPSILON = 2;
 
 function roundCoord(n: number): number {
   return Math.round(n);
+}
+
+/** Optional kind field for diff entries: omitted for sticky notes to keep payloads unchanged. */
+function kindField(n: StickyNote): { kind?: 'text' | 'line' } {
+  const kind = elementKind(n);
+  return kind === 'note' ? {} : { kind };
+}
+
+/** How an element is named in summaries: notes by text and color, labels and lines by kind. */
+function describe(n: { kind?: string; text: string; color?: string }, maxLen = 48): string {
+  const kind = elementKind(n);
+  if (kind === 'text') return `text label "${truncate(n.text, maxLen)}"`;
+  if (kind === 'line') return `line "${truncate(n.text, maxLen)}"`;
+  return n.color ? `"${truncate(n.text, maxLen)}" [${n.color}]` : `"${truncate(n.text, maxLen)}"`;
 }
 
 function truncate(text: string, maxLen = 48): string {
@@ -90,6 +105,7 @@ export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): 
     if (modified) {
       updated.push({
         id: note.id,
+        ...kindField(note),
         text: note.text,
         color: note.color,
         x: roundCoord(note.x),
@@ -103,6 +119,7 @@ export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): 
     if (!currById.has(prev.id)) {
       deleted.push({
         id: prev.id,
+        ...kindField(prev),
         text: prev.text,
         color: prev.color,
         x: roundCoord(prev.x),
@@ -157,7 +174,7 @@ function formatDiffSummary(params: {
   }
 
   if (params.added.length > 0) {
-    const labels = params.added.map((n) => `"${truncate(n.text)}" [${n.color}]`).join(', ');
+    const labels = params.added.map((n) => describe(n)).join(', ');
     parts.push(`Added ${params.added.length} note${params.added.length === 1 ? '' : 's'}: ${labels}.`);
   }
 
@@ -178,13 +195,13 @@ function formatDiffSummary(params: {
         const { to } = entry.changes.resized;
         ops.push(`resized to ${to.width}x${to.height}`);
       }
-      return `"${truncate(entry.text, 32)}" (${ops.join(', ')})`;
+      return `${describe({ kind: entry.kind, text: entry.text }, 32)} (${ops.join(', ')})`;
     });
     parts.push(`Updated ${params.updated.length} note${params.updated.length === 1 ? '' : 's'}: ${details.join('; ')}.`);
   }
 
   if (params.deleted.length > 0) {
-    const labels = params.deleted.map((n) => `"${truncate(n.text)}"`).join(', ');
+    const labels = params.deleted.map((n) => describe({ kind: n.kind, text: n.text })).join(', ');
     parts.push(`Deleted ${params.deleted.length} note${params.deleted.length === 1 ? '' : 's'}: ${labels}.`);
   }
 

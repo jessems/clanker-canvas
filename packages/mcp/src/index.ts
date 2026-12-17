@@ -4,6 +4,9 @@ import {
   boardGuidance,
   generateBoardSlug,
   isValidBoardSlug,
+  BOARD_TEMPLATES,
+  ELEMENT_KINDS,
+  findTemplate,
   LAYOUT_MODES,
   NOTE_COLORS,
   type BoardDiff,
@@ -22,15 +25,26 @@ const LayoutModeSchema = z.enum(LAYOUT_MODES);
 
 const NoteTextSchema = z.string().max(4000).describe('One concrete idea per note, usually 3–12 words. Separate paragraphs with a blank line ("\\n\\n"). Only **bold** and *italic* are supported (escape a literal asterisk as \\*); no other Markdown is rendered.');
 
+const KindSchema = z
+  .enum(ELEMENT_KINDS)
+  .optional()
+  .describe('Element kind. "note" (default): a sticky note. "text": a free-standing label, e.g. a heading. "line": a horizontal divider whose text is its label, e.g. a release line in a story map. A line without x and y goes below all content, spanning it.');
+
+const SizeDescription = {
+  width: 'Optional width in pixels. Notes 150-640 (default 220), text 80-1600 (default 260), lines 120-8000 (default: span the content).',
+  height: 'Optional height in pixels. Notes 100-640 (default auto), text 32-480 (default auto). Lines have a fixed height.',
+};
+
 const LayoutNoteInputSchema = z.object({
   id: z.string().min(1).max(64).optional().describe('Optional stable note ID to preserve across replacements'),
+  kind: KindSchema,
   text: NoteTextSchema,
   color: NoteColorSchema.optional().describe('Sticky note color: yellow, coral, sky, mint, peach, lavender, or sand'),
   group: z.string().max(64).optional().describe('Group for clusters, columns or flow. For flow, give every step in the same journey the same group name. Add a heading note if the group needs a visible label.'),
   x: z.number().finite().optional().describe('Optional explicit X coordinate (used in freeform layout)'),
   y: z.number().finite().optional().describe('Optional explicit Y coordinate (used in freeform layout)'),
-  width: z.number().finite().optional().describe('Optional note width in pixels (150-640, default 220)'),
-  height: z.number().finite().optional().describe('Optional note height in pixels (100-640, default auto)'),
+  width: z.number().finite().optional().describe(SizeDescription.width),
+  height: z.number().finite().optional().describe(SizeDescription.height),
 });
 
 const readSchema = {
@@ -55,12 +69,13 @@ const mutateSchema = {
     .array(
       z.object({
         id: z.string().min(1).max(64).optional(),
+        kind: KindSchema,
         text: NoteTextSchema,
         color: NoteColorSchema.optional(),
         x: z.number().finite().optional(),
         y: z.number().finite().optional(),
-        width: z.number().finite().optional(),
-        height: z.number().finite().optional(),
+        width: z.number().finite().optional().describe(SizeDescription.width),
+        height: z.number().finite().optional().describe(SizeDescription.height),
         nearNoteId: z
           .string()
           .optional()
@@ -69,7 +84,7 @@ const mutateSchema = {
     )
     .max(100)
     .optional()
-    .describe('New sticky notes to add'),
+    .describe('New elements to add: sticky notes by default, or text labels and lines via kind'),
   update: z
     .array(
       z.object({
@@ -170,7 +185,7 @@ function formatChangesText(params: {
   }
   const changes = {
     ...(diff.titleChanged ? { titleChanged: diff.titleChanged } : {}),
-    added: diff.added.map((n) => ({ id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, width: n.width, height: n.height })),
+    added: diff.added.map((n) => ({ id: n.id, ...(n.kind ? { kind: n.kind } : {}), text: n.text, color: n.color, x: n.x, y: n.y, width: n.width, height: n.height })),
     updated: diff.updated,
     deleted: diff.deleted,
     guidance: boardGuidance(board, params.spatial, diff),
@@ -217,6 +232,7 @@ function formatBoardPayloadText(params: {
     spatial: params.spatial,
     notes: params.board.notes.map((n) => ({
       id: n.id,
+      ...(n.kind ? { kind: n.kind } : {}),
       text: n.text,
       color: n.color,
       x: n.x,
@@ -284,16 +300,25 @@ export function createHostedBoardTools(
           .max(200)
           .optional()
           .describe('Optional initial sticky notes to place on the canvas'),
+        template: z
+          .enum(BOARD_TEMPLATES.map((t) => t.id) as [string, ...string[]])
+          .optional()
+          .describe(
+            'Start from a template instead of notes: ' +
+              BOARD_TEMPLATES.map((t) => `"${t.id}" (${t.description})`).join('; ') +
+              ' Replace its sample content with the user\'s own.'
+          ),
       },
     },
-    async ({ title, layout, notes }) => {
+    async ({ title, layout, notes, template: templateId }) => {
       const boardId = generateBoardSlug();
       const stub = getStub(boardId);
+      const template = findTemplate(templateId);
       const { board, spatial } = await stub.initializeBoard({
         boardId,
-        title,
-        notes,
-        layout,
+        title: title ?? template?.title,
+        notes: template ? template.elements : notes,
+        layout: template ? 'freeform' : layout,
       });
       const url = getUrl(boardId);
 

@@ -6,7 +6,7 @@ import {
   arrangeBoardNotes, mutateBoardNotes, type Arrangement, type NoteMutation, type NotePatch,
 } from './mutations.js';
 import {
-  clampNoteDimensions, generateBoardSlug, type BoardBaseline, type BoardState,
+  clampElementDimensions, elementKind, generateBoardSlug, type BoardBaseline, type BoardState,
   type LayoutMode, type LayoutNoteInput, type StickyNote,
 } from './types.js';
 
@@ -94,7 +94,7 @@ export function createBoard(options: BoardOptions = {}) {
     const notes = state.notes.map(n => {
       const patch = patches.get(n.id);
       if (!patch) return n;
-      const dims = clampNoteDimensions(patch.width ?? n.width, patch.height ?? n.height);
+      const dims = clampElementDimensions(elementKind(n), patch.width ?? n.width, patch.height ?? n.height);
       return { ...n, ...patch, ...dims, updatedAt: Date.now() };
     });
     change({ title: state.title, notes }, edit, options);

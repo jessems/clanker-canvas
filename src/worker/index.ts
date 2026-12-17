@@ -1,4 +1,4 @@
-import { generateBoardSlug, isValidBoardSlug } from '@clanker-canvas/core';
+import { findTemplate, generateBoardSlug, isValidBoardSlug } from '@clanker-canvas/core';
 import { BoardDO } from './board-do.js';
 import { buildBoardUrl, getPublicOrigin, isAuthorizedMcpRequest, type Env } from './env.js';
 import { handleMcpRequest } from './mcp.js';
@@ -99,20 +99,25 @@ export default {
 
     // REST API: create a new board (used by landing page "New Board" button)
     if (pathname === '/api/boards' && request.method === 'POST') {
-      let body: { title?: string } = {};
+      let body: { title?: string; template?: string } = {};
       try {
         if (request.headers.get('Content-Type')?.includes('application/json')) {
-          body = (await request.json()) as { title?: string };
+          body = (await request.json()) as { title?: string; template?: string };
         }
       } catch {
         // default empty body
+      }
+      const template = findTemplate(body.template);
+      if (body.template !== undefined && !template) {
+        return jsonResponse({ error: `Unknown template "${body.template}"` }, 400);
       }
       const boardId = generateBoardSlug();
       const id = env.BOARDS.idFromName(boardId);
       const stub = env.BOARDS.get(id);
       const { board } = await stub.initializeBoard({
         boardId,
-        title: body.title,
+        title: body.title ?? template?.title,
+        ...(template ? { notes: template.elements, layout: 'freeform' as const } : {}),
       });
       const origin = getPublicOrigin(request, env);
       return jsonResponse(

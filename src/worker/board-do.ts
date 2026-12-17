@@ -3,7 +3,8 @@ import type { ClientMessage, ServerMessage } from '../shared/protocol.js';
 import {
   detectSpatialClusters, captureBaseline, computeBoardDiff, layoutConstellation,
   mutateBoardNotes, arrangeBoardNotes, type NoteMutation,
-  clampNoteDimensions,
+  clampElementDimensions,
+  elementKind,
   generateNoteId,
   normalizeColor,
   type BoardBaseline,
@@ -29,6 +30,7 @@ interface BoardMetaRow {
 
 interface NoteRow {
   id: string;
+  kind: string;
   text: string;
   x: number;
   y: number;
@@ -53,6 +55,12 @@ export interface WaitForUserResult {
   diff?: BoardDiff;
   spatial: SpatialAnalysis;
   submittedAt?: number;
+}
+
+/** Kind field as stored on board elements: omitted for sticky notes, so note payloads are unchanged. */
+function withKind(kind: string): { kind?: 'text' | 'line' } {
+  const k = elementKind({ kind });
+  return k === 'note' ? {} : { kind: k };
 }
 
 export class BoardDO extends DurableObject<Env> {
@@ -92,6 +100,11 @@ export class BoardDO extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       );
     `);
+    // Element kinds (note, text, line) arrived after the first boards were created.
+    const columns = this.sql.exec<{ name: string }>(`PRAGMA table_info(notes)`).toArray();
+    if (!columns.some((c) => c.name === 'kind')) {
+      this.sql.exec(`ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`);
+    }
   }
 
   private getMetaRow(): BoardMetaRow | null {
@@ -145,12 +158,13 @@ export class BoardDO extends DurableObject<Env> {
   private readNotes(): StickyNote[] {
     const rows = this.sql
       .exec<Record<string, SqlStorageValue>>(
-        `SELECT id, text, x, y, width, height, color, z_index, created_at, updated_at FROM notes ORDER BY z_index ASC, created_at ASC`
+        `SELECT id, kind, text, x, y, width, height, color, z_index, created_at, updated_at FROM notes ORDER BY z_index ASC, created_at ASC`
       )
       .toArray();
 
     return rows.map((r) => ({
       id: String(r.id),
+      ...withKind(String(r.kind)),
       text: String(r.text),
       x: Number(r.x),
       y: Number(r.y),
@@ -202,9 +216,10 @@ export class BoardDO extends DurableObject<Env> {
     this.sql.exec(`DELETE FROM notes`);
     for (const n of notes) {
       this.sql.exec(
-        `INSERT INTO notes (id, text, x, y, width, height, color, z_index, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO notes (id, kind, text, x, y, width, height, color, z_index, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         n.id,
+        elementKind(n),
         n.text,
         n.x,
         n.y,
@@ -576,11 +591,13 @@ export class BoardDO extends DurableObject<Env> {
     switch (parsed.type) {
       case 'note:create': {
         const n = parsed.note;
-        const dims = clampNoteDimensions(n.width, n.height);
+        const kind = elementKind(n);
+        const dims = clampElementDimensions(kind, n.width, n.height);
         this.sql.exec(
-          `INSERT OR REPLACE INTO notes (id, text, x, y, width, height, color, z_index, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO notes (id, kind, text, x, y, width, height, color, z_index, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           n.id || generateNoteId(),
+          kind,
           n.text ?? '',
           Math.round(n.x),
           Math.round(n.y),
@@ -624,9 +641,11 @@ export class BoardDO extends DurableObject<Env> {
 
       case 'board:sync_state': {
         const sanitized: StickyNote[] = parsed.notes.map((n, idx) => {
-          const dims = clampNoteDimensions(n.width, n.height);
+          const kind = elementKind(n);
+          const dims = clampElementDimensions(kind, n.width, n.height);
           return {
             id: n.id || generateNoteId(),
+            ...withKind(kind),
             text: n.text ?? '',
             x: Math.round(n.x),
             y: Math.round(n.y),
@@ -669,13 +688,14 @@ export class BoardDO extends DurableObject<Env> {
   ): void {
     const rows = this.sql
       .exec<Record<string, SqlStorageValue>>(
-        `SELECT id, text, x, y, width, height, color, z_index, created_at, updated_at FROM notes WHERE id = ?`,
+        `SELECT id, kind, text, x, y, width, height, color, z_index, created_at, updated_at FROM notes WHERE id = ?`,
         id
       )
       .toArray();
     if (rows.length === 0) return;
     const cur = rows[0];
-    const dims = clampNoteDimensions(
+    const dims = clampElementDimensions(
+      elementKind({ kind: String(cur.kind) }),
       typeof patch.width === 'number' ? patch.width : Number(cur.width),
       typeof patch.height === 'number' ? patch.height : Number(cur.height)
     );

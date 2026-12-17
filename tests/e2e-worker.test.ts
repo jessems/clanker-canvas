@@ -230,7 +230,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect(mcpClient.getInstructions()).toContain('Preserve');
     expect(mcpClient.getInstructions()).toContain('wait_for_user');
     const { prompts } = await mcpClient.listPrompts();
-    expect(prompts.map(p => p.name).sort()).toEqual(['affinity-mapping', 'card-sorting', 'retrospective']);
+    expect(prompts.map(p => p.name).sort()).toEqual(['affinity-mapping', 'card-sorting', 'retrospective', 'story-mapping']);
     const sort = await mcpClient.getPrompt({ name: 'card-sorting' });
     expect(sort.messages[0].content.text).toContain('Avoid suggesting categories');
     const { tools } = await mcpClient.listTools();
@@ -492,6 +492,101 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
       await mcpClient.callTool({ name: 'get_board', arguments: { boardId, view: 'full' } })
     ) as { notes: unknown[] };
     expect(full.notes).toHaveLength(3);
+
+    browser.close();
+  });
+
+  it('starts boards from the story map template over REST and MCP', async () => {
+    const res = await fetch(`${BASE_URL}/api/boards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ template: 'story-map' }),
+    });
+    expect(res.status).toBe(201);
+    const { board } = (await res.json()) as { board: { title: string; notes: Array<{ kind?: string; text: string; x: number; y: number }> } };
+    expect(board.title).toBe('User story map');
+    expect(board.notes.filter((n) => n.kind === 'line').map((n) => n.text)).toEqual(['Release 1 · MVP', 'Release 2', 'Later']);
+    expect(board.notes.find((n) => n.text === 'Search products')).toMatchObject({ x: 240, y: 220 });
+
+    const bad = await fetch(`${BASE_URL}/api/boards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ template: 'nope' }),
+    });
+    expect(bad.status).toBe(400);
+
+    const viaMcp = extractJsonFromToolResult(
+      await mcpClient.callTool({ name: 'create_board', arguments: { template: 'story-map' } })
+    ) as { board?: { notes?: unknown[] }; notes?: unknown[] };
+    const notes = viaMcp.board?.notes ?? viaMcp.notes ?? [];
+    expect(notes.length).toBe(board.notes.length);
+  });
+
+  it('stores text labels and release lines alongside notes, from the agent and the browser', async () => {
+    const textOf = (res: unknown) =>
+      ((res as { content?: Array<{ type: string; text?: string }> }).content ?? []).find((c) => c.type === 'text')
+        ?.text ?? '';
+    type Element = { id: string; kind?: string; text: string; y: number; width: number; height: number };
+
+    // Agent sets up a minimal story map: a heading, two stories and a release line.
+    const created = extractJsonFromToolResult(
+      await mcpClient.callTool({
+        name: 'create_board',
+        arguments: {
+          title: 'Story map',
+          layout: 'freeform',
+          notes: [
+            { kind: 'text', text: 'Checkout', x: 80, y: 20 },
+            { text: 'Pay by card', x: 80, y: 100 },
+            { text: 'Apple Pay', x: 80, y: 420 },
+            { kind: 'line', text: 'Release 1', x: 40, y: 300, width: 900 },
+          ],
+        },
+      })
+    ) as { boardId: string; notes: Element[] };
+    const boardId = created.boardId;
+    expect(created.notes.map((n) => n.kind ?? 'note')).toEqual(['text', 'note', 'note', 'line']);
+    expect(created.notes[3]).toMatchObject({ width: 900, height: 36 });
+
+    // Browser adds a label; it persists with its kind and size limits.
+    const browser = new TestBrowserSocket(boardId);
+    await browser.open();
+    const init = await browser.nextMessage((m) => m.type === 'board:init');
+    expect(init.type === 'board:init' && init.board.notes.find((n) => n.kind === 'line')?.text).toBe('Release 1');
+    browser.send({
+      type: 'note:create',
+      note: {
+        id: 'label1', kind: 'text', text: 'Later', x: 600, y: 20, width: 40, height: 9, color: 'sand',
+        zIndex: 10, createdAt: Date.now(), updatedAt: Date.now(),
+      },
+    });
+    browser.send({ type: 'note:update', id: created.notes[3].id, patch: { height: 300, width: 1200 } });
+    browser.send({ type: 'ping' });
+    await browser.nextMessage((m) => m.type === 'pong');
+
+    const changes = textOf(await mcpClient.callTool({ name: 'get_board', arguments: { boardId } }));
+    expect(changes).toContain('text label "Later"');
+    expect(changes).toContain('line "Release 1" (resized to 1200x36)');
+    expect(changes).toContain('Labels and lines (top to bottom):');
+
+    const full = extractJsonFromToolResult(
+      await mcpClient.callTool({ name: 'get_board', arguments: { boardId, view: 'full' } })
+    ) as { notes: Element[]; spatial: { clusters: unknown[] } };
+    const label = full.notes.find((n) => n.id === 'label1')!;
+    expect(label).toMatchObject({ kind: 'text', width: 80, height: 32 });
+    expect(full.notes.find((n) => n.kind === 'line')).toMatchObject({ width: 1200, height: 36 });
+    expect(full.notes.filter((n) => !n.kind)).toHaveLength(2);
+    // Only the two stories are clustered; the label, heading and line are not.
+    expect(full.spatial.clusters.flatMap((c) => (c as { noteIds: string[] }).noteIds)).toHaveLength(2);
+
+    // Agent adds a second release line without coordinates: it goes below everything.
+    await mcpClient.callTool({ name: 'mutate_notes', arguments: { boardId, add: [{ kind: 'line', text: 'Release 2' }] } });
+    const after = extractJsonFromToolResult(
+      await mcpClient.callTool({ name: 'get_board', arguments: { boardId, view: 'full' } })
+    ) as { notes: Element[] };
+    const r2 = after.notes.find((n) => n.text === 'Release 2')!;
+    expect(r2.kind).toBe('line');
+    expect(r2.y).toBeGreaterThan(Math.max(...after.notes.filter((n) => n !== r2).map((n) => n.y + n.height)));
 
     browser.close();
   });

@@ -1,6 +1,6 @@
-import { findOpenPosition, layoutConstellation } from './layout.js';
+import { estimateElementHeight, findOpenPosition, layoutConstellation, placeLine } from './layout.js';
 import {
-  clampNoteDimensions, generateNoteId, normalizeColor,
+  clampElementDimensions, elementKind, generateNoteId, normalizeColor,
   type StickyNote, type LayoutMode, type LayoutNoteInput,
 } from './types.js';
 
@@ -37,7 +37,8 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation) {
     for (const upd of params.update) {
       const existing = notesMap.get(upd.id);
       if (!existing) continue;
-      const dims = clampNoteDimensions(
+      const dims = clampElementDimensions(
+        elementKind(existing),
         upd.width ?? existing.width,
         upd.height ?? existing.height
       );
@@ -59,18 +60,28 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation) {
   if (params.add?.length) {
     for (const item of params.add) {
       const currentList = Array.from(notesMap.values());
-      const dims = clampNoteDimensions(item.width, item.height);
+      const kind = elementKind(item);
+      const clamped = clampElementDimensions(kind, item.width, item.height);
+      const dims = kind === 'text'
+        ? { width: clamped.width, height: estimateElementHeight(kind, item.text, clamped.width, item.height) }
+        : clamped;
       let x: number;
       let y: number;
-
-      if (
+      const hasCoords =
         typeof item.x === 'number' &&
         Number.isFinite(item.x) &&
         typeof item.y === 'number' &&
-        Number.isFinite(item.y)
-      ) {
-        x = Math.round(item.x);
-        y = Math.round(item.y);
+        Number.isFinite(item.y);
+
+      if (kind === 'line' && !hasCoords) {
+        // A release line without coordinates goes below everything, spanning the board's width.
+        const line = placeLine(currentList, item.width);
+        x = line.x;
+        y = typeof item.y === 'number' && Number.isFinite(item.y) ? Math.round(item.y) : line.y;
+        dims.width = line.width;
+      } else if (hasCoords) {
+        x = Math.round(item.x!);
+        y = Math.round(item.y!);
       } else {
         const anchorNote = item.nearNoteId ? notesMap.get(item.nearNoteId) : undefined;
         const anchor = anchorNote
@@ -84,6 +95,7 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation) {
       const id = item.id?.trim() || generateNoteId();
       const note: StickyNote = {
         id,
+        ...(kind === 'note' ? {} : { kind }),
         text: item.text,
         x,
         y,
@@ -116,6 +128,7 @@ export function arrangeBoardNotes(notes: StickyNote[], params: Arrangement): Sti
 
   const inputs: LayoutNoteInput[] = notes.map((n) => ({
     id: n.id,
+    kind: elementKind(n),
     text: n.text,
     color: n.color,
     width: n.width,
