@@ -17,6 +17,8 @@ import {
   type NoteMutation,
   type LayoutMode,
   type LayoutNoteInput,
+  type WalkthroughInput,
+  WALKTHROUGH_LIMITS,
 } from '@clanker-canvas/core';
 import { collaboration, layoutGuide, techniques } from './generated-guidance.js';
 
@@ -115,10 +117,41 @@ const arrangeSchema = {
     .describe('Map group names to note IDs. For flow, use one group per journey. Arranging preserves existing colors.'),
 };
 
+const walkthroughSchema = {
+  title: z.string().max(WALKTHROUGH_LIMITS.title).optional().describe('Walkthrough title for the intro card. Defaults to the board title.'),
+  intro: z.string().max(WALKTHROUGH_LIMITS.intro).optional().describe('One or two sentences introducing the tour, shown before the first step.'),
+  steps: z
+    .array(z.object({
+      text: z.string().max(WALKTHROUGH_LIMITS.text).describe('Narration for this stop, addressed to the viewer: one to three short sentences, about 15–40 words.'),
+      focus: z.array(z.string().min(1)).max(WALKTHROUGH_LIMITS.focus).optional()
+        .describe('IDs of the elements to frame and spotlight (from get_board view "full"). Omit to show the whole board.'),
+    }))
+    .max(WALKTHROUGH_LIMITS.steps)
+    .optional()
+    .describe('Stops in viewing order. Required unless remove is true.'),
+  remove: z.boolean().optional().describe('Delete the walkthrough instead of replacing it.'),
+};
+
+function walkthroughInput(params: { title?: string; intro?: string; steps?: WalkthroughInput['steps']; remove?: boolean }): WalkthroughInput | null {
+  if (params.remove) return null;
+  if (!params.steps?.length) throw new Error('Give at least one step, or remove: true to delete the walkthrough.');
+  return { title: params.title, intro: params.intro, steps: params.steps };
+}
+
+function walkthroughReply(url: string, removed: boolean, warnings: string[], steps = 0): string {
+  if (removed) return 'Removed the walkthrough from this board.';
+  return [
+    `Saved a ${steps}-step walkthrough. Share this link to play it: ${url}/walkthrough`,
+    'Anyone with the link can also edit the board.',
+    ...warnings,
+  ].join('\n');
+}
+
 const descriptions = {
   get_board: 'Read at the start of every turn. Use view "full" when opening a board, then read changes. Check edits, moves and deletions before responding. Spatial groups and guidance are tentative.',
   set_board: 'Replace the entire board. Omitted notes disappear. Only use for initial setup on an empty board or an explicitly requested reset. Prefer mutate_notes for edits.',
   mutate_notes: 'Prefer this for incremental edits. Update only changed fields by ID. Use nearNoteId to add related ideas without moving existing notes. Confirm deletions when intent is unclear.',
+  set_walkthrough: 'Create or replace the board\'s walkthrough: a narrated tour people play from a link. Each step zooms to its focus elements and shows its narration word by word. Plan it like a short talk: an intro, then one step per section in a sensible order, ending with the takeaway. Write narration to the viewer and keep each step short. Lay out the board first, then read it with view "full" for element IDs. Replaces any existing walkthrough.',
   arrange_notes: 'Apply a layout to the whole board, preserving text. Only reorganize with permission. Use mutate_notes for individual moves. Freeform keeps existing positions.',
 };
 
@@ -229,6 +262,7 @@ function formatBoardPayloadText(params: {
     ...(params.extra ?? {}),
     ...(params.diff ? { diff: params.diff } : {}),
     guidance: boardGuidance(params.board, params.spatial, params.diff),
+    ...(params.board.walkthrough ? { walkthrough: params.board.walkthrough } : {}),
     spatial: params.spatial,
     notes: params.board.notes.map((n) => ({
       id: n.id,
@@ -260,6 +294,7 @@ export interface BoardBackend {
     addedIds: string[]; updatedIds: string[]; deletedIds: string[];
   }>;
   arrangeNotes(params: Target & Arrangement): Promise<Snapshot>;
+  setWalkthrough(params: Target & { walkthrough: WalkthroughInput | null }): Promise<Snapshot & { warnings: string[] }>;
   waitForUser(params: Target & { timeoutMs: number }): Promise<Snapshot & {
     status: 'submitted' | 'still_editing'; diff?: BoardDiff; submittedAt?: number;
   }>;
@@ -489,6 +524,29 @@ export function createHostedBoardTools(
   );
 
   server.registerTool(
+    'set_walkthrough',
+    {
+      title: 'Set Board Walkthrough',
+      description: descriptions.set_walkthrough,
+      inputSchema: {
+        boardId: z.string().min(1).describe('Board slug or full board URL'),
+        ...walkthroughSchema,
+      },
+    },
+    async ({ boardId: rawBoardId, ...params }) => {
+      const boardId = parseBoardId(rawBoardId);
+      const input = walkthroughInput(params);
+      const { board, warnings } = await getStub(boardId).setWalkthrough({ boardId, walkthrough: input });
+      return {
+        content: [{
+          type: 'text',
+          text: walkthroughReply(getUrl(boardId), !input, warnings, board.walkthrough?.steps.length),
+        }],
+      };
+    }
+  );
+
+  server.registerTool(
     'wait_for_user',
     {
       title: 'Wait for User Whiteboard Edits',
@@ -637,6 +695,18 @@ export function createBoardTools(board: CanvasBoard): McpServer {
   }, params => {
     board.arrangeNotes(params);
     return read('write');
+  });
+
+  server.registerTool('set_walkthrough', {
+    description: descriptions.set_walkthrough.replace(' from a link', ' in the embedding app'),
+    inputSchema: walkthroughSchema,
+  }, params => {
+    const input = walkthroughInput(params);
+    const { warnings } = board.setWalkthrough(input);
+    const text = input
+      ? [`Saved a ${board.getState().walkthrough?.steps.length}-step walkthrough.`, ...warnings].join('\n')
+      : 'Removed the walkthrough from this board.';
+    return { content: [{ type: 'text' as const, text }] };
   });
   return server;
 }

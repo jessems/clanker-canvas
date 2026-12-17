@@ -2,12 +2,13 @@ import { boardGuidance } from './guidance.js';
 import { detectSpatialClusters } from './clusters.js';
 import { captureBaseline, computeBoardDiff } from './diff.js';
 import { layoutConstellation } from './layout.js';
+import { normalizeWalkthrough, type WalkthroughInput } from './walkthrough.js';
 import {
   arrangeBoardNotes, mutateBoardNotes, type Arrangement, type NoteMutation, type NotePatch,
 } from './mutations.js';
 import {
   clampElementDimensions, elementKind, generateBoardSlug, type BoardBaseline, type BoardState,
-  type LayoutMode, type LayoutNoteInput, type StickyNote,
+  type LayoutMode, type LayoutNoteInput, type StickyNote, type Walkthrough,
 } from './types.js';
 
 export interface BoardOptions {
@@ -26,7 +27,9 @@ export type BoardEdit =
   | { type: 'note:batch_update'; updates: Update[] }
   | { type: 'note:delete'; ids: string[] }
   | { type: 'board:set_title'; title: string }
-  | { type: 'board:sync_state'; title: string; notes: StickyNote[] };
+  | { type: 'board:sync_state'; title: string; notes: StickyNote[] }
+  /** Walkthroughs are authored by agents (set_walkthrough); browsers only play them. */
+  | { type: 'board:set_walkthrough'; walkthrough: Walkthrough | null };
 
 type EditOptions = { recordHistory?: boolean; persist?: boolean };
 type Contents = Pick<BoardState, 'title' | 'notes'>;
@@ -159,6 +162,17 @@ export function createBoard(options: BoardOptions = {}) {
         title: params.title?.trim() || state.title,
         notes: layoutConstellation(params.notes, params.layout),
       });
+    },
+    /** Replace the board's walkthrough, or remove it with null. Not part of undo history. */
+    setWalkthrough(input: WalkthroughInput | null) {
+      const result = input ? normalizeWalkthrough(input, state.notes) : { walkthrough: null, warnings: [] };
+      const { walkthrough: _previous, ...rest } = state;
+      state = snapshot({
+        ...rest, ...(result.walkthrough ? { walkthrough: result.walkthrough } : {}),
+        revision: state.revision + 1, updatedAt: Date.now(),
+      });
+      publish({ type: 'board:set_walkthrough', walkthrough: result.walkthrough });
+      return result;
     },
     arrangeNotes(params: Arrangement) {
       change({ title: state.title, notes: arrangeBoardNotes(state.notes, params) });

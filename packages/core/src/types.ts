@@ -77,6 +77,25 @@ export interface BoardState {
   revision: number;
   createdAt: number;
   updatedAt: number;
+  /** A narrated tour of the board, played at `/<board id>/walkthrough`. */
+  walkthrough?: Walkthrough;
+}
+
+/** One stop on a walkthrough: the camera frames `focus` and the narration plays. */
+export interface WalkthroughStep {
+  id: string;
+  /** Narration, shown word by word. One to three short sentences. */
+  text: string;
+  /** Elements to frame and spotlight. Empty frames the whole board. */
+  focus: string[];
+}
+
+export interface Walkthrough {
+  title: string;
+  /** Introduction shown before the first step. */
+  intro: string;
+  steps: WalkthroughStep[];
+  updatedAt: number;
 }
 
 export interface BoardBaseline {

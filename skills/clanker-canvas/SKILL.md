@@ -40,3 +40,7 @@ Read the matching guide when running an exercise.
 - [Story mapping](references/story-mapping.md) for laying out a user journey and slicing it into releases. `create_board` with `template: "story-map"` starts one.
 
 Group names affect layout during placement. They do not produce visible column headings. Use heading notes when participants need labels. Keep note IDs stable so conclusions can be traced to the original cards.
+
+## Walkthroughs
+
+When the user wants to present or explain a board, offer a walkthrough with `set_walkthrough`. Open with an intro of one or two sentences that says what the viewer will learn. Each step should tell one part of the story and focus on the few elements it talks about, usually a heading and its notes. Keep captions short and spoken: one to three sentences, about five to fifteen seconds of reading. Follow the board's reading order. Five to ten steps suit most boards. Share the returned link only with people who may edit the board.

@@ -28,7 +28,7 @@ describe('local board MCP tools', () => {
     expect(client.getInstructions()).toContain('Give each user goal its own flow');
     expect(client.getInstructions()).toContain('a distinct, consistent color');
     expect(client.getInstructions()).toContain('Journeys can have different numbers of notes');
-    expect(tools.map((t) => t.name).sort()).toEqual(['arrange_notes', 'get_board', 'mutate_notes', 'set_board']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['arrange_notes', 'get_board', 'mutate_notes', 'set_board', 'set_walkthrough']);
     for (const tool of tools) {
       expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('boardId');
     }

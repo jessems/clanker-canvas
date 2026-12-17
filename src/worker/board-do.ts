@@ -15,6 +15,9 @@ import {
   type LayoutNoteInput,
   type SpatialAnalysis,
   type StickyNote,
+  type Walkthrough,
+  type WalkthroughInput,
+  normalizeWalkthrough,
 } from '@clanker-canvas/core';
 import type { Env } from './env.js';
 
@@ -26,6 +29,7 @@ interface BoardMetaRow {
   updated_at: number;
   baseline_json: string | null;
   pending_submission_json: string | null;
+  walkthrough_json: string | null;
 }
 
 interface NoteRow {
@@ -105,12 +109,16 @@ export class BoardDO extends DurableObject<Env> {
     if (!columns.some((c) => c.name === 'kind')) {
       this.sql.exec(`ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`);
     }
+    const metaColumns = this.sql.exec<{ name: string }>(`PRAGMA table_info(board_meta)`).toArray();
+    if (!metaColumns.some((c) => c.name === 'walkthrough_json')) {
+      this.sql.exec(`ALTER TABLE board_meta ADD COLUMN walkthrough_json TEXT`);
+    }
   }
 
   private getMetaRow(): BoardMetaRow | null {
     const rows = this.sql
       .exec<Record<string, SqlStorageValue>>(
-        `SELECT id, title, revision, created_at, updated_at, baseline_json, pending_submission_json FROM board_meta WHERE singleton = 1`
+        `SELECT id, title, revision, created_at, updated_at, baseline_json, pending_submission_json, walkthrough_json FROM board_meta WHERE singleton = 1`
       )
       .toArray();
     if (rows.length === 0) return null;
@@ -124,6 +132,7 @@ export class BoardDO extends DurableObject<Env> {
       baseline_json: row.baseline_json == null ? null : String(row.baseline_json),
       pending_submission_json:
         row.pending_submission_json == null ? null : String(row.pending_submission_json),
+      walkthrough_json: row.walkthrough_json == null ? null : String(row.walkthrough_json),
     };
   }
 
@@ -189,8 +198,18 @@ export class BoardDO extends DurableObject<Env> {
         revision: meta.revision,
         createdAt: meta.created_at,
         updatedAt: meta.updated_at,
+        ...this.parseWalkthrough(meta),
       },
     };
+  }
+
+  private parseWalkthrough(meta: BoardMetaRow): { walkthrough?: Walkthrough } {
+    if (!meta.walkthrough_json) return {};
+    try {
+      return { walkthrough: JSON.parse(meta.walkthrough_json) as Walkthrough };
+    } catch {
+      return {};
+    }
   }
 
   private getBaseline(meta: BoardMetaRow, fallbackBoard: BoardState): BoardBaseline {
@@ -435,6 +454,26 @@ export class BoardDO extends DurableObject<Env> {
     };
   }
 
+  /** Replace or remove the board's walkthrough. Notes and the agent's read cursor are untouched. */
+  async setWalkthrough(params: { boardId: string; walkthrough: WalkthroughInput | null }): Promise<{
+    board: BoardState;
+    spatial: SpatialAnalysis;
+    warnings: string[];
+  }> {
+    const { board: prev } = this.readBoardState(params.boardId);
+    const result = params.walkthrough
+      ? normalizeWalkthrough(params.walkthrough, prev.notes)
+      : { walkthrough: null, warnings: [] };
+    this.sql.exec(
+      `UPDATE board_meta SET walkthrough_json = ? WHERE singleton = 1`,
+      result.walkthrough ? JSON.stringify(result.walkthrough) : null
+    );
+    this.bumpMeta();
+    const { board } = this.readBoardState(params.boardId);
+    this.broadcast({ type: 'board:state', board, source: 'agent' });
+    return { board, spatial: detectSpatialClusters(board.notes), warnings: result.warnings };
+  }
+
   async submitHandoff(boardId: string): Promise<{
     delivered: boolean;
     queued: boolean;
@@ -661,6 +700,10 @@ export class BoardDO extends DurableObject<Env> {
         this.bumpMeta(parsed.title.slice(0, 120));
         break;
       }
+
+      case 'board:set_walkthrough':
+        // Browsers play walkthroughs; agents author them through set_walkthrough.
+        return;
 
       case 'handoff:submit': {
         const res = await this.submitHandoff(boardId);

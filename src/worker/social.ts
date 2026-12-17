@@ -2,12 +2,16 @@ import { getPublicOrigin, type Env } from './env.js';
 
 // Board links grant edit access. The crawler receives the link it already requested,
 // never a second capability URL, a board title, note text or an edit history.
-export async function sharePage(request: Request, env: Env, boardId?: string) {
+export async function sharePage(request: Request, env: Env, boardId?: string, walkthrough = false) {
   const origin = new URL(getPublicOrigin(request, env)).origin;
-  const canonical = origin + '/' + (boardId ?? '');
+  const canonical = origin + '/' + (boardId ?? '') + (boardId && walkthrough ? '/walkthrough' : '');
   const image = origin + (boardId ? '/social/invite-v1.png' : '/social/think-v1.png');
-  const title = boardId ? 'Join a shared whiteboard on Clanker Canvas' : 'Clanker Canvas — Think together with AI';
-  const description = boardId
+  const title = walkthrough
+    ? 'Watch a walkthrough on Clanker Canvas'
+    : boardId ? 'Join a shared whiteboard on Clanker Canvas' : 'Clanker Canvas — Think together with AI';
+  const description = walkthrough
+    ? 'A narrated tour of a shared whiteboard. It zooms to each part of the board as it goes. No account needed.'
+    : boardId
     ? 'Open the board to add sticky notes, move ideas around and collaborate in real time. No account needed.'
     : 'Brainstorm on a shared whiteboard with your AI agent. Move a sticky note and your agent can see what changed.';
   const alt = boardId
