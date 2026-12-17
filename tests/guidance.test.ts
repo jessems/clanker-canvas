@@ -22,6 +22,14 @@ describe('board guidance', () => {
     expect(guidance[0]).not.toContain('private');
   });
 
+  it('reports overlapping elements without moving them', () => {
+    const board = createBoard({ initialNotes: [{ id: 'a', text: 'A', x: 0, y: 0 }, { id: 'b', text: 'B', x: 400, y: 0 }] });
+    board.updateNote('b', { x: 100, y: 50 });
+    const { guidance } = board.getAgentContext();
+    expect(guidance).toContainEqual(expect.stringContaining('1 pair of elements overlaps'));
+    expect(board.getState().notes.find((n) => n.id === 'b')).toMatchObject({ x: 100, y: 50 });
+  });
+
   it('detects local crowding despite distant outliers and preserves manual positions', () => {
     const board = createBoard({ initialNotes: [
       ...Array.from({ length: 6 }, (_, i) => ({

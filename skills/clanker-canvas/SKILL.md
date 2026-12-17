@@ -22,7 +22,7 @@ When creating notes, use one `group` per journey, even for a single journey. Omi
 
 Use `grid` for neutral sorting, `columns` for comparisons or retrospectives, `clusters` for established themes, `radial` for a central question (first note) and its branches, and `freeform` for explicit coordinates.
 
-Besides sticky notes, set `kind` to `text` for a free-standing label such as a column heading, or to `line` for a horizontal divider with an optional label, such as a release line in a story map. Lines span the board below everything unless you give `x`, `y` and `width`. Only sticky notes form spatial groups. Relate notes to labels and lines by their coordinates.
+Besides sticky notes, set `kind` to `text` for a free-standing label such as a column heading, or to `line` for a horizontal divider with an optional label, such as a release line in a story map. Lines span the board below everything unless you give `x`, `y` and `width`. Only sticky notes form spatial groups. Relate notes to labels and lines by their coordinates. With explicit coordinates, allow for each note's height (at least 160 px unless you set `height`). Anything you place on top of another element moves down until it no longer overlaps.
 
 ## Connecting
 

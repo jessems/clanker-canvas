@@ -92,6 +92,51 @@ describe('board element kinds (note, text, line)', () => {
   });
 });
 
+describe('elements placed on top of others', () => {
+  const overlap = (a: StickyNote, b: StickyNote) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const noOverlaps = (els: StickyNote[]) =>
+    els.forEach((e, i) => els.slice(i + 1).forEach((o) => expect(overlap(e, o), `${e.text} / ${o.text}`).toBe(false)));
+
+  it('moves them down, keeping columns and reading order', () => {
+    // Spaced as if notes were 140 px tall; they are at least 160.
+    const els = layoutConstellation([
+      { text: 'Activity', x: 0, y: 0 },
+      { text: 'Step A', x: 0, y: 150 },
+      { text: 'Step B', x: 250, y: 150 },
+      { kind: 'line', text: 'Release 1', x: -40, y: 300, width: 600 },
+      { text: 'Story A1', x: 0, y: 340 },
+      { text: 'Story A2', x: 0, y: 480 },
+      { text: 'Story B1', x: 250, y: 340 },
+    ], 'freeform');
+    noOverlaps(els);
+    const at = (t: string) => els.find((e) => e.text === t)!;
+    expect(els.map((e) => e.x)).toEqual([0, 0, 250, -40, 0, 0, 250]);
+    expect(at('Activity').y).toBe(0);
+    expect(at('Step A').y).toBe(at('Step B').y);
+    expect(at('Release 1').y).toBeGreaterThanOrEqual(at('Step A').y + at('Step A').height);
+    expect(at('Story A1').y).toBeGreaterThanOrEqual(at('Release 1').y + at('Release 1').height);
+    expect(at('Story A1').y).toBe(at('Story B1').y);
+    expect(at('Story A2').y).toBeGreaterThan(at('Story A1').y);
+  });
+
+  it('leaves elements that already fit where they were put', () => {
+    const inputs = [{ text: 'A', x: 0, y: 0 }, { text: 'B', x: 0, y: 170 }, { kind: 'text' as const, text: 'Label', x: 300, y: 10 }];
+    expect(layoutConstellation(inputs, 'freeform').map((e) => [e.x, e.y])).toEqual([[0, 0], [0, 170], [300, 10]]);
+  });
+
+  it('moves a label added on top of notes, never the notes, and keeps people\'s moves', () => {
+    const { notes } = mutateBoardNotes([note('a', 0, 0), note('b', 300, 0)], {
+      add: [{ kind: 'line', text: 'MVP', x: -40, y: 100, width: 600 }],
+      update: [{ id: 'b', x: 100, y: 0 }],
+    });
+    const line = notes.find((n) => n.kind === 'line')!;
+    expect(line.y).toBeGreaterThanOrEqual(160);
+    expect(notes.find((n) => n.id === 'a')).toMatchObject({ x: 0, y: 0 });
+    expect(notes.find((n) => n.id === 'b')).toMatchObject({ x: 100, y: 0 });
+  });
+});
+
 describe('story map template', () => {
   it('lays out a backbone, stories and release lines without overlaps', async () => {
     const { findTemplate } = await import('@clanker-canvas/core');
