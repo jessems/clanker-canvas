@@ -25,6 +25,7 @@ describe('local board MCP tools', () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     expect(client.getInstructions()).toContain('Default to `flow` for user journeys');
+    expect(client.getInstructions()).toContain('Give each user goal its own flow');
     expect(client.getInstructions()).toContain('a distinct, consistent color');
     expect(client.getInstructions()).toContain('Journeys can have different numbers of notes');
     expect(tools.map((t) => t.name).sort()).toEqual(['arrange_notes', 'get_board', 'mutate_notes', 'set_board']);
