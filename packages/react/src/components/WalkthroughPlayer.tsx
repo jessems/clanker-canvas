@@ -118,8 +118,10 @@ export function useWalkthroughPlayer(
     if (!active || paused || phase === 'end') return;
     let last = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
-      setElapsed((e) => e + (now - last));
+      // Take the delta now: React may run the updater later, after last has moved on.
+      const delta = now - last;
       last = now;
+      setElapsed((e) => e + delta);
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
