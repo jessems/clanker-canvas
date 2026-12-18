@@ -3,7 +3,7 @@ import { act, createElement as h, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBoard } from '@clanker-canvas/core';
-import { Whiteboard, useBoardState, useWhiteboard } from '@clanker-canvas/react';
+import { Whiteboard, useBoardState, useWalkthroughPlayer, useWhiteboard } from '@clanker-canvas/react';
 import { Showcase } from '../src/client/components/Showcase.js';
 import { WhiteboardView } from '../src/client/components/WhiteboardView.js';
 
@@ -456,4 +456,31 @@ it('plays a walkthrough from its link: intro, spotlighted steps, then back to th
   expect(host.querySelector('header')!.hidden).toBe(false);
   expect(undo().style.display).toBe('');
   expect(host.querySelector('button[title^="Play the walkthrough"]')).not.toBeNull();
+});
+
+it('counts every frame of walkthrough time, even when React batches the updates', () => {
+  let queue: FrameRequestCallback[] = [];
+  let now = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => queue.push(cb));
+  vi.stubGlobal('cancelAnimationFrame', () => { queue = []; });
+  let elapsed = 0;
+  function Probe() {
+    const player = useWalkthroughPlayer({
+      title: 'Tour', intro: '', updatedAt: 0,
+      steps: [{ id: 'a', text: 'One step that reads for a while, long enough to outlast this test.', focus: [] }],
+    }, { autoStart: true });
+    elapsed = player.elapsed;
+    return null;
+  }
+  act(() => root.render(h(Probe)));
+  // Twenty frames in one batch: React defers all but the first updater.
+  act(() => {
+    for (let i = 0; i < 20; i++) {
+      now += 16;
+      const frames = queue; queue = [];
+      for (const cb of frames) cb(now);
+    }
+  });
+  expect(elapsed).toBe(320);
 });
