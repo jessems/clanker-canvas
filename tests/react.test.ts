@@ -116,7 +116,7 @@ describe('React embed', () => {
       setData: (type: string, value: string) => { clipboard.set(type, value); },
       getData: (type: string) => clipboard.get(type) ?? '',
     };
-    const fire = (type: 'copy' | 'paste', target: EventTarget = document.body) => {
+    const fire = (type: 'copy' | 'cut' | 'paste', target: EventTarget = document.body) => {
       const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData });
       act(() => { target.dispatchEvent(event); });
       return event.defaultPrevented;
@@ -147,9 +147,45 @@ describe('React embed', () => {
     act(() => board.undo());
     expect(board.getState().notes).toHaveLength(4);
 
+    // With the mouse over the canvas, the copies are centred on it. Off the canvas, they aren't.
+    const canvas = host.querySelector('[data-note-id="a"]')!.parentElement!;
+    const mouse = (type: string, x = 0, y = 0) => canvas.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y }));
+    const centre = () => {
+      const pasted = board.getState().notes.slice(-2);
+      const mid = (from: number[], to: number[]) => (Math.min(...from) + Math.max(...to)) / 2;
+      const world = canvas.closest<HTMLElement>('[style*="scale("]')!.style.transform;
+      const [x, y, zoom] = world.match(/translate3d\((.+)px, (.+)px, 0\) scale\((.+)\)/)!.slice(1).map(Number);
+      return [
+        mid(pasted.map((n) => n.x), pasted.map((n) => n.x + n.width)) * zoom + x,
+        mid(pasted.map((n) => n.y), pasted.map((n) => n.y + n.height)) * zoom + y,
+      ];
+    };
+    mouse('pointermove', 640, 410);
+    fire('paste');
+    expect(Math.abs(centre()[0] - 640)).toBeLessThan(2);
+    expect(Math.abs(centre()[1] - 410)).toBeLessThan(2);
+    act(() => board.undo());
+
+    // Cut takes the elements and their arrow off the board, as one undo step. Pasting brings them back.
+    mouse('pointerleave');
+    act(() => { region.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true })); });
+    const uncut = board.getState();
+    expect(fire('cut')).toBe(true);
+    expect(board.getState().notes).toHaveLength(0);
+    expect(board.getState().connectors).toBeUndefined();
+    expect(fire('cut')).toBe(false);
+    fire('paste');
+    expect(board.getState().notes.map((n) => [n.text, n.x, n.y])).toEqual(uncut.notes.map((n) => [n.text, n.x, n.y]));
+    expect(board.getState().connectors).toHaveLength(uncut.connectors!.length);
+    act(() => board.undo());
+    act(() => board.undo());
+    expect(board.getState().notes).toEqual(uncut.notes);
+
     const field = document.createElement('input');
     host.appendChild(field);
     field.focus();
+    expect(fire('cut', field)).toBe(false);
     expect(fire('paste', field)).toBe(false);
     field.remove();
 
@@ -157,6 +193,57 @@ describe('React embed', () => {
     clipboard.set('application/x-clanker-canvas', '{"notes":[{"id":"x","text":5}]}');
     expect(fire('paste')).toBe(false);
     expect(board.getState().notes).toHaveLength(4);
+  });
+
+  it('drags a copy with Option/Alt held, leaving the original in place', () => {
+    const board = createBoard({
+      initialNotes: [{ id: 'a', text: 'A', x: 0, y: 0 }, { id: 'b', text: 'B', x: 0, y: 300 }],
+      initialConnectors: [{ from: 'a', to: 'b' }],
+    });
+    act(() => root.render(h(Whiteboard, { board })));
+    const pointer = (type: string, target: EventTarget, x: number, y: number, altKey = true) => act(() => {
+      target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, altKey, ctrlKey: type !== 'pointerdown',
+      }));
+    });
+    const card = () => host.querySelector('[data-note-id="a"]')!;
+    const at = () => board.getState().notes.map((n) => [n.text, n.x, n.y]);
+    const before = at();
+
+    // A click alone copies nothing.
+    pointer('pointerdown', card(), 5, 5);
+    pointer('pointerup', window, 5, 5);
+    expect(at()).toEqual(before);
+
+    act(() => { host.querySelector('[role="region"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true })); });
+    pointer('pointerdown', card(), 5, 5);
+    pointer('pointermove', window, 205, 5);
+    pointer('pointermove', window, 405, 5);
+    pointer('pointerup', window, 405, 5);
+    const after = at();
+    expect(after.slice(0, 2)).toEqual(before);
+    expect(after).toHaveLength(4);
+    expect(after[2][1]).toBeGreaterThan(300);
+    expect(after[3]).toEqual(['B', after[2][1], 300]);
+    const { notes, connectors } = board.getState();
+    expect(connectors).toHaveLength(2);
+    expect(connectors![1]).toMatchObject({ from: notes[2].id, to: notes[3].id });
+    act(() => board.undo());
+    expect(at()).toEqual(before);
+
+    // Dropped back where it started: no hidden copy.
+    pointer('pointerdown', card(), 5, 5);
+    pointer('pointermove', window, 105, 5);
+    pointer('pointermove', window, 5, 5);
+    pointer('pointerup', window, 5, 5);
+    expect(at()).toEqual(before);
+
+    // Without the key it still moves.
+    pointer('pointerdown', card(), 5, 5, false);
+    pointer('pointermove', window, 105, 5, false);
+    pointer('pointerup', window, 105, 5, false);
+    expect(at()).toHaveLength(2);
+    expect(at()[0][1]).toBeGreaterThan(0);
   });
 
   it('keeps Undo available while editing and with a selection on mobile', () => {

@@ -799,14 +799,14 @@ function Editor({
     return { notes: targets, connectors: between };
   }, [editor]);
 
-  /** Add copies of these elements and their arrows, moved by an offset, as one undo step. */
+  /** Add copies of these elements and their arrows, moved by an offset, as one undo step. Returns new IDs by original ID. */
   const insertCopies = useCallback((
     { notes: originals, connectors: arrows }: { notes: StickyNote[]; connectors: Connector[] }, dx: number, dy: number,
   ) => {
-    if (originals.length === 0) return;
+    const copies = new Map<string, string>();
+    if (originals.length === 0) return copies;
     const now = Date.now();
     let z = nextZIndex();
-    const copies = new Map<string, string>();
     for (const orig of originals) {
       const id = generateNoteId();
       createNote(
@@ -820,11 +820,31 @@ function Editor({
       if (a && b) createConnector({ ...rest, from: a, to: b }, { recordHistory: false });
     }
     setSelectedIds(new Set(copies.values()));
+    return copies;
   }, [createConnector, createNote, nextZIndex]);
 
   const duplicateSelected = useCallback(() => insertCopies(selectedElements(), 28, 28), [insertCopies, selectedElements]);
 
-  /** Paste where the originals are, stepping clear of them, or in the middle of the view if that is elsewhere. */
+  /** Where the mouse is over the canvas, in client coordinates. Null when it is elsewhere. */
+  const mouseRef = useRef<Point | null>(null);
+  useEffect(() => {
+    const canvas = containerRef.current!;
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') mouseRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const onLeave = () => { mouseRef.current = null; };
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerleave', onLeave);
+    return () => {
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerleave', onLeave);
+    };
+  }, []);
+
+  /**
+   * Paste centred on the mouse. When it isn't over the canvas, paste where the originals are, or in the
+   * middle of the view if that is elsewhere. Either way, step clear of an identical earlier paste.
+   */
   const pasteElements = useCallback((copied: CopiedElements) => {
     const rect = containerRef.current?.getBoundingClientRect();
     const cam = cameraRef.current;
@@ -839,9 +859,13 @@ function Editor({
     const inView = x < view.x + view.width && right > view.x && y < view.y + view.height && bottom > view.y;
     let dx = 0;
     let dy = 0;
-    if (copied.boardId !== editor.getState().id || !inView) {
-      dx = Math.round(view.x + view.width / 2 - (x + right) / 2);
-      dy = Math.round(view.y + view.height / 2 - (y + bottom) / 2);
+    const mouse = mouseRef.current;
+    if (mouse || copied.boardId !== editor.getState().id || !inView) {
+      const target = mouse
+        ? screenToWorld(mouse.x, mouse.y)
+        : { x: view.x + view.width / 2, y: view.y + view.height / 2 };
+      dx = Math.round(target.x - (x + right) / 2);
+      dy = Math.round(target.y - (y + bottom) / 2);
     }
     const [first] = copied.notes;
     while (notesRef.current.some((n) => n.x === first.x + dx && n.y === first.y + dy)) {
@@ -849,9 +873,9 @@ function Editor({
       dy += 28;
     }
     insertCopies(copied, dx, dy);
-  }, [editor, insertCopies]);
+  }, [editor, insertCopies, screenToWorld]);
 
-  // Copy and paste. Browsers send these events to the page when no text is selected, not to the
+  // Cut, copy and paste. Browsers send these events to the page when no text is selected, not to the
   // focused board, so listen there and step aside when the user is in a field or outside the board.
   useEffect(() => {
     const isForBoard = (e: ClipboardEvent) => {
@@ -866,6 +890,10 @@ function Editor({
       if (!selected.notes.length) return;
       e.preventDefault();
       writeElements(e.clipboardData!, { boardId: editor.getState().id, ...selected });
+      if (e.type !== 'cut') return;
+      // Everything that was copied goes, including what is in a cut box, so pasting doesn't double it.
+      deleteNotes(selected.notes.map((n) => n.id));
+      setSelectedIds(new Set());
     };
     const onPaste = (e: ClipboardEvent) => {
       if (!isForBoard(e)) return;
@@ -876,12 +904,14 @@ function Editor({
       rootRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener('copy', onCopy);
+    document.addEventListener('cut', onCopy);
     document.addEventListener('paste', onPaste);
     return () => {
       document.removeEventListener('copy', onCopy);
+      document.removeEventListener('cut', onCopy);
       document.removeEventListener('paste', onPaste);
     };
-  }, [editor, hideToolbar, pasteElements, selectedElements]);
+  }, [deleteNotes, editor, hideToolbar, pasteElements, selectedElements]);
 
   // Global multi-touch tracking for smooth 2-finger pinch-to-zoom + pan anywhere on canvas
   useEffect(() => {
@@ -1345,7 +1375,7 @@ function Editor({
 
       const grabbedIds = nextSelection.has(note.id) ? nextSelection : new Set([note.id]);
       const contents = boxContents(notesRef.current, grabbedIds).sort((a, b) => a.zIndex - b.zIndex);
-      const draggedNoteIds = [...grabbedIds, ...contents.map((n) => n.id)];
+      let draggedNoteIds = [...grabbedIds, ...contents.map((n) => n.id)];
 
       if (isTouch) setDraggingIds(new Set(draggedNoteIds));
 
@@ -1356,7 +1386,7 @@ function Editor({
         }
       }
 
-      const snapTargets = getSnapTargets(new Set(draggedNoteIds));
+      let snapTargets = getSnapTargets(new Set(draggedNoteIds));
       const draggedNotes = notesRef.current.filter((n) => draggedNoteIds.includes(n.id));
       const bx0 = Math.min(...draggedNotes.map((n) => n.x));
       const by0 = Math.min(...draggedNotes.map((n) => n.y));
@@ -1371,10 +1401,22 @@ function Editor({
       const startClientY = e.clientY;
       const dragThreshold = isTouch ? 7 : 4;
       let hasMoved = false;
+      let isCopy = false;
       const topZ = nextZIndex();
 
       const commitIfMoved = () => {
         if (!hasMoved) return;
+        if (isCopy) {
+          // Dropped right back on the original: a hidden copy there would only confuse.
+          const [id] = draggedNoteIds;
+          const cur = editor.getState().notes.find((n) => n.id === id);
+          const orig = initialPositions.get(id);
+          if (cur && orig && cur.x === orig.x && cur.y === orig.y) {
+            undo();
+            setSelectedIds(nextSelection);
+            return;
+          }
+        }
         const finalUpdates = draggedNoteIds
           .map((id) => {
             const cur = editor.getState().notes.find((n) => n.id === id);
@@ -1408,8 +1450,21 @@ function Editor({
 
         if (!hasMoved) {
           hasMoved = true;
+          if (e.altKey || ev.altKey) {
+            // Option/Alt: leave the originals where they are and drag copies, which can snap to them.
+            isCopy = true;
+            snapTargets = getSnapTargets(new Set());
+            const dragged = new Set(draggedNoteIds);
+            const copies = insertCopies({
+              notes: draggedNotes,
+              connectors: (editor.getState().connectors ?? []).filter((c) => dragged.has(c.from) && dragged.has(c.to)),
+            }, 0, 0);
+            for (const [from, to] of copies) initialPositions.set(to, initialPositions.get(from)!);
+            draggedNoteIds = draggedNoteIds.flatMap((id) => copies.get(id) ?? []);
+          } else {
+            pushHistory();
+          }
           if (!isTouch) setDraggingIds(new Set(draggedNoteIds));
-          pushHistory();
         }
 
         const zoom = cameraRef.current.zoom;
@@ -1465,7 +1520,7 @@ function Editor({
       window.addEventListener('pointerup', onEnd);
       window.addEventListener('pointercancel', onEnd);
     },
-    [editor, batchUpdateNotes, getSnapTargets, nextZIndex, pushHistory]
+    [editor, batchUpdateNotes, getSnapTargets, insertCopies, nextZIndex, pushHistory, undo]
   );
 
   const startNoteResize = useCallback(
@@ -2291,7 +2346,7 @@ function Editor({
                 <button
                   type="button"
                   onClick={duplicateSelected}
-                  title="Duplicate selected (Cmd/Ctrl+D)"
+                  title="Duplicate selected (Cmd/Ctrl+D, or Option/Alt-drag)"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10"
                 >
                   <CopyPlus className="h-4 w-4" />
