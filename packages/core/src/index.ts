@@ -3,6 +3,7 @@ export * from './clusters.js';
 export * from './guidance.js';
 export * from './diff.js';
 export * from './layout.js';
+export * from './links.js';
 export * from './snapping.js';
 export * from './mutations.js';
 export * from './connectors.js';

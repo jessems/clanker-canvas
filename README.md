@@ -45,6 +45,10 @@ A walkthrough is a narrated tour that sits on top of a board. Ask the agent to �
 
 Viewers can pause (tap the board or press Space), skip (swipe or use the arrow keys) and leave at any time (✕ or Esc) to explore the board. Phones get a bottom sheet with large captions. Desktops get a centered panel. The board header shows a **Walkthrough** button whenever the board has one. Only agents can save walkthroughs. Edits in the browser keep the walkthrough, and steps skip elements that were deleted. A walkthrough link is the board link, so whoever receives it can also edit the board.
 
+## Links
+
+Write `[label](https://…)` in a note, label, decision or box title to link to a web page. The board shows the underlined label, and clicking it opens the page in a new tab. Drag it to move the note as usual. Double-click elsewhere in the note to edit the address (on a phone, use the note's editor). Agents can add links the same way.
+
 ## Arrows
 
 A decision is a note shaped as a diamond, for a question with several ways on. Press **Decision** to add one, or to turn the selected notes into decisions and back. On a phone, the button is in the note's editor.

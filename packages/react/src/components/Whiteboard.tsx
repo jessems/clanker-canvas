@@ -879,8 +879,25 @@ function Editor({
     };
   }, []);
 
+  // A link in a note opens on a plain click. Dragging the note by it, or using it
+  // to select, connect or double-click the note, does not.
+  const linkPressRef = useRef({ x: 0, y: 0, slop: 0, free: true });
+  const handleLinkClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!(e.target as HTMLElement).closest('.note-link')) return;
+    const press = linkPressRef.current;
+    const fromKeyboard = e.detail === 0;
+    const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y) >= press.slop;
+    if (!fromKeyboard && (!press.free || moved || e.detail > 1)) e.preventDefault();
+  };
+
   // Capture touch pointerdowns on the canvas to seamlessly initiate 2-finger pinch-zoom
   const handleCanvasPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    linkPressRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      slop: e.pointerType === 'touch' ? 7 : 4,
+      free: !connecting && !boxTool && !spacePressed && !e.shiftKey && touchPointersRef.current.size === 0,
+    };
     if (!(e.target as HTMLElement).closest('button, input, textarea, [contenteditable]')) {
       rootRef.current?.focus({ preventScroll: true });
     }
@@ -1709,6 +1726,7 @@ function Editor({
           ref={containerRef}
           onPointerDownCapture={handleCanvasPointerDownCapture}
           onPointerDown={handleCanvasPointerDown}
+          onClickCapture={handleLinkClick}
           onDoubleClick={(e) => {
             if (isMobile) return; // Mobile double-tap handled in touch pointer flow
             const over = (e.target as HTMLElement).closest<HTMLElement>('[data-note-id]');

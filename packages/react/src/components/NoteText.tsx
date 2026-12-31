@@ -3,8 +3,8 @@ import { htmlToText, textToHtml } from '../noteText.js';
 
 /** Read-only rendering that matches the editor's paragraph layout exactly. */
 export const NoteTextView: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
-  // textToHtml escapes all text and only emits <p>, <br>, <strong> and <em>.
-  const html = useMemo(() => textToHtml(text), [text]);
+  // textToHtml escapes all text and only emits <p>, <br>, <strong>, <em> and web links.
+  const html = useMemo(() => textToHtml(text, true), [text]);
   return (
     <div
       className={['note-text', className].filter(Boolean).join(' ')}

@@ -30,7 +30,7 @@ import { collaboration, layoutGuide, techniques } from './generated-guidance.js'
 const NoteColorSchema = z.enum(NOTE_COLORS);
 const LayoutModeSchema = z.enum(LAYOUT_MODES);
 
-const NoteTextSchema = z.string().max(4000).describe('One concrete idea per note, usually 3–12 words. Separate paragraphs with a blank line ("\\n\\n"). Only **bold** and *italic* are supported (escape a literal asterisk as \\*); no other Markdown is rendered.');
+const NoteTextSchema = z.string().max(4000).describe('One concrete idea per note, usually 3–12 words. Separate paragraphs with a blank line ("\\n\\n"). Only **bold**, *italic* and [label](https://…) links are supported (escape a literal asterisk as \\*); no other Markdown is rendered.');
 
 const KindSchema = z
   .enum(ELEMENT_KINDS)

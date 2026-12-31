@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import { estimateElementHeight, withoutLinks } from '../packages/core/src/index.js';
 import { htmlToText, lineToHtml, textToHtml } from '../packages/react/src/noteText.js';
 
 const roundTrip = (text: string) => {
@@ -61,5 +62,24 @@ describe('note text <-> editor HTML', () => {
     expect(lineToHtml('**unclosed')).toBe('**unclosed');
     expect(lineToHtml('<script>')).toBe('&lt;script&gt;');
     expect(lineToHtml('**a *b* c**')).toBe('<strong>a <em>b</em> c</strong>');
+  });
+
+  it('shows web links and leaves their source alone in the editor', () => {
+    const link = '[Big *Dream*](https://example.com/?a=1&step=dream)';
+    expect(lineToHtml(link, true)).toBe(
+      '<a class="note-link" href="https://example.com/?a=1&amp;step=dream" title="https://example.com/?a=1&amp;step=dream" target="_blank" rel="noopener noreferrer" draggable="false">Big <em>Dream</em></a>'
+    );
+    expect(lineToHtml(`**${link}** next`, true)).toMatch(/^<strong><a .*<\/a><\/strong> next$/);
+    expect(lineToHtml(link)).not.toContain('<a');
+    expect(roundTrip(link)).toBe(link);
+    for (const text of ['[x](javascript:alert(1))', '[x](data:text/html,hi)', '[x](/path)', '[x](https://a.b/"onclick="y)', '[ ] todo (https://a.b)']) {
+      expect(lineToHtml(text, true)).not.toContain('<a');
+    }
+  });
+
+  it('sizes and describes notes by the label, not the address', () => {
+    const text = `[Day 85?](https://example.com/${'x'.repeat(300)})`;
+    expect(withoutLinks(text)).toBe('Day 85?');
+    expect(estimateElementHeight('note', text, 200)).toBe(estimateElementHeight('note', 'Day 85?', 200));
   });
 });
