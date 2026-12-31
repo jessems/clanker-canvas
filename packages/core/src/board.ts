@@ -1,20 +1,23 @@
 import { boardGuidance } from './guidance.js';
 import { detectSpatialClusters } from './clusters.js';
-import { captureBaseline, computeBoardDiff } from './diff.js';
+import { captureBaseline, computeBoardDiff, describeConnections } from './diff.js';
 import { layoutConstellation } from './layout.js';
+import { assertConnectable, createConnectors, makeConnector, normalizeConnectors, patchConnector, resetBends } from './connectors.js';
 import { normalizeWalkthrough, type WalkthroughInput } from './walkthrough.js';
 import {
   arrangeBoardNotes, mutateBoardNotes, type Arrangement, type NoteMutation, type NotePatch,
 } from './mutations.js';
 import {
-  clampElementDimensions, elementKind, generateBoardSlug, type BoardBaseline, type BoardState,
-  type LayoutMode, type LayoutNoteInput, type StickyNote, type Walkthrough,
+  clampElementDimensions, elementKind, generateBoardSlug, withCardKind, type BoardBaseline, type BoardState,
+  type Connector, type ConnectorInput, type ConnectorPatch, type LayoutMode, type LayoutNoteInput, type StickyNote, type Walkthrough,
 } from './types.js';
 
 export interface BoardOptions {
   id?: string;
   title?: string;
   initialNotes?: LayoutNoteInput[];
+  /** Arrows between initial notes, by note ID. */
+  initialConnectors?: ConnectorInput[];
   layout?: LayoutMode;
   /** Restore an exact saved snapshot, including positions, IDs and revision. */
   initialState?: BoardState;
@@ -27,12 +30,16 @@ export type BoardEdit =
   | { type: 'note:batch_update'; updates: Update[] }
   | { type: 'note:delete'; ids: string[] }
   | { type: 'board:set_title'; title: string }
-  | { type: 'board:sync_state'; title: string; notes: StickyNote[] }
+  | { type: 'connector:create'; connector: Connector }
+  | { type: 'connector:update'; id: string; patch: ConnectorPatch }
+  | { type: 'connector:delete'; ids: string[] }
+  /** Connectors are left as they are when absent (clients from before they existed). */
+  | { type: 'board:sync_state'; title: string; notes: StickyNote[]; connectors?: Connector[] }
   /** Walkthroughs are authored by agents (set_walkthrough); browsers only play them. */
   | { type: 'board:set_walkthrough'; walkthrough: Walkthrough | null };
 
 type EditOptions = { recordHistory?: boolean; persist?: boolean };
-type Contents = Pick<BoardState, 'title' | 'notes'>;
+type Contents = Pick<BoardState, 'title' | 'notes' | 'connectors'>;
 type Listener = (state: BoardState) => void;
 type CommitListener = (edit: BoardEdit, state: BoardState) => void;
 
@@ -40,14 +47,17 @@ function snapshot(state: BoardState): BoardState {
   const notes = state.notes.map(n => Object.isFrozen(n) ? n : Object.freeze({ ...n }));
   if (new Set(notes.map(n => n.id)).size !== notes.length) throw new Error('Duplicate note ID');
   Object.freeze(notes);
-  return Object.freeze({ ...state, notes });
+  // Connectors never outlive the elements they join.
+  const { connectors: previous, ...rest } = state;
+  const connectors = normalizeConnectors(previous, notes);
+  return Object.freeze({ ...rest, notes, ...(connectors.length ? { connectors } : {}) });
 }
 
 export function getAgentContext(board: BoardState, baseline: BoardBaseline) {
   const diff = computeBoardDiff(baseline, board);
   const spatial = detectSpatialClusters(board.notes);
   const guidance = boardGuidance(board, spatial, diff);
-  return { board, diff, spatial, guidance, summary: [diff.summary, spatial.summary].join('\n') };
+  return { board, diff, spatial, guidance, summary: [diff.summary, spatial.summary, describeConnections(board)].filter(Boolean).join('\n') };
 }
 
 export type CanvasBoard = ReturnType<typeof createBoard>;
@@ -55,10 +65,13 @@ export type CanvasBoard = ReturnType<typeof createBoard>;
 /** One in-memory board. No storage, networking or shared read cursor. */
 export function createBoard(options: BoardOptions = {}) {
   const now = Date.now();
+  const initialNotes = options.initialState ? [] : layoutConstellation(
+    options.initialNotes ?? [], options.layout ?? 'freeform', undefined, options.initialConnectors);
   let state = snapshot(options.initialState ?? {
     id: options.id ?? generateBoardSlug(),
     title: options.title ?? 'Untitled Brainstorm',
-    notes: layoutConstellation(options.initialNotes ?? [], options.layout ?? 'freeform'),
+    notes: initialNotes,
+    connectors: createConnectors(options.initialConnectors, initialNotes),
     createdAt: now, updatedAt: now, revision: 1,
   });
   let initial = captureBaseline(state);
@@ -79,15 +92,17 @@ export function createBoard(options: BoardOptions = {}) {
     for (const listener of listeners) listener(current);
   }
 
+  /** Connectors stay as they are unless `contents` has them. */
   function change(contents: Contents, edit?: BoardEdit, options: EditOptions = {}) {
     const next = snapshot({
       ...state, title: contents.title, notes: contents.notes,
+      connectors: 'connectors' in contents ? contents.connectors : state.connectors,
       revision: state.revision + (options.persist === false ? 0 : 1), updatedAt: Date.now(),
     });
     if (options.recordHistory !== false) pushHistory();
     state = next;
     publish(options.persist === false ? undefined : edit ?? {
-      type: 'board:sync_state', title: state.title, notes: state.notes,
+      type: 'board:sync_state', title: state.title, notes: state.notes, connectors: state.connectors ?? [],
     });
   }
 
@@ -97,8 +112,10 @@ export function createBoard(options: BoardOptions = {}) {
     const notes = state.notes.map(n => {
       const patch = patches.get(n.id);
       if (!patch) return n;
-      const dims = clampElementDimensions(elementKind(n), patch.width ?? n.width, patch.height ?? n.height);
-      return { ...n, ...patch, ...dims, updatedAt: Date.now() };
+      const { kind, ...fields } = patch;
+      const next = withCardKind(n, kind);
+      const dims = clampElementDimensions(elementKind(next), patch.width ?? n.width, patch.height ?? n.height);
+      return { ...next, ...fields, ...dims, updatedAt: Date.now() };
     });
     change({ title: state.title, notes }, edit, options);
   }
@@ -107,7 +124,8 @@ export function createBoard(options: BoardOptions = {}) {
     const previous = from.pop();
     if (!previous) return;
     to.push(state);
-    change(previous, undefined, { recordHistory: false });
+    const { title, notes, connectors } = previous;
+    change({ title, notes, connectors }, undefined, { recordHistory: false });
   }
 
   return {
@@ -152,15 +170,37 @@ export function createBoard(options: BoardOptions = {}) {
       change({ title: state.title, notes: state.notes.filter(n => !deleted.has(n.id)) },
         { type: 'note:delete', ids });
     },
+    /** Join two elements with an arrow. */
+    createConnector(input: ConnectorInput, options?: EditOptions) {
+      assertConnectable(input, state.notes);
+      const connector = makeConnector(input);
+      change({ title: state.title, notes: state.notes, connectors: [...(state.connectors ?? []), connector] },
+        { type: 'connector:create', connector }, options);
+      return connector;
+    },
+    updateConnector(id: string, patch: ConnectorPatch, options?: EditOptions) {
+      const current = state.connectors?.find(c => c.id === id);
+      if (!current) return;
+      const next = patchConnector(current, patch);
+      assertConnectable(next, state.notes);
+      change({ title: state.title, notes: state.notes, connectors: state.connectors!.map(c => c === current ? next : c) },
+        { type: 'connector:update', id, patch }, options);
+    },
+    deleteConnectors(ids: string[]) {
+      if (!state.connectors?.some(c => ids.includes(c.id))) return;
+      change({ title: state.title, notes: state.notes, connectors: state.connectors.filter(c => !ids.includes(c.id)) },
+        { type: 'connector:delete', ids });
+    },
     mutateNotes(params: NoteMutation) {
-      const { notes, ...changes } = mutateBoardNotes(state.notes, params);
-      change({ title: params.title?.trim() ?? state.title, notes });
+      const { notes, connectors, ...changes } = mutateBoardNotes(state.notes, params, state.connectors);
+      change({ title: params.title?.trim() ?? state.title, notes, connectors });
       return changes;
     },
-    replaceBoard(params: { title?: string; notes: LayoutNoteInput[]; layout?: LayoutMode }) {
+    replaceBoard(params: { title?: string; notes: LayoutNoteInput[]; connectors?: ConnectorInput[]; layout?: LayoutMode }) {
+      const notes = layoutConstellation(params.notes, params.layout, undefined, params.connectors);
       change({
         title: params.title?.trim() || state.title,
-        notes: layoutConstellation(params.notes, params.layout),
+        notes, connectors: createConnectors(params.connectors, notes),
       });
     },
     /** Replace the board's walkthrough, or remove it with null. Not part of undo history. */
@@ -175,7 +215,11 @@ export function createBoard(options: BoardOptions = {}) {
       return result;
     },
     arrangeNotes(params: Arrangement) {
-      change({ title: state.title, notes: arrangeBoardNotes(state.notes, params) });
+      change({
+        title: state.title,
+        notes: arrangeBoardNotes(state.notes, params, state.connectors),
+        connectors: resetBends(state.connectors),
+      });
     },
   };
 }

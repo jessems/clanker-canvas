@@ -92,6 +92,32 @@ describe('board element kinds (note, text, line)', () => {
   });
 });
 
+describe('decisions', () => {
+  it('is laid out and grouped like a note, tall enough for its text', () => {
+    const laid = layoutConstellation([
+      { id: 'a', text: 'Open', group: 'g' }, { id: 'd', kind: 'decision', text: 'Is there a plan for the coming ninety days, and do we both agree with it?', group: 'g' }, { id: 'b', text: 'Act', group: 'g' },
+    ], 'flow');
+    expect(laid.map((e) => e.id)).toEqual(['a', 'd', 'b']);
+    expect(new Set(laid.map((e) => e.y)).size).toBe(1);
+    expect(laid[1]).toMatchObject({ kind: 'decision', color: 'yellow', width: 240 });
+    expect(laid[1].height).toBeGreaterThan(200);
+    expect(detectSpatialClusters(laid).clusters[0].noteIds).toHaveLength(3);
+  });
+
+  it('turns notes into decisions and back, in the editor and for agents', () => {
+    const board = createBoard({ initialNotes: [{ id: 'a', text: 'Ready?', x: 0, y: 0 }, { id: 't', kind: 'text', text: 'Label', x: 400, y: 0 }] });
+    const base = board.captureBaseline();
+    board.updateNote('a', { kind: 'decision' });
+    board.updateNote('t', { kind: 'decision' });
+    expect(board.getState().notes.map((n) => n.kind)).toEqual(['decision', 'text']);
+    expect(computeBoardDiff(base, board.getState()).summary).toContain('decision "Ready?" (changed from note to decision)');
+    board.mutateNotes({ update: [{ id: 'a', kind: 'note' }] });
+    expect(board.getState().notes[0]).not.toHaveProperty('kind');
+    board.undo();
+    expect(board.getState().notes[0].kind).toBe('decision');
+  });
+});
+
 describe('elements placed on top of others', () => {
   const overlap = (a: StickyNote, b: StickyNote) =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

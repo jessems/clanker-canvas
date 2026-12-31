@@ -8,7 +8,7 @@ import {
 import { NOTE_PALETTE } from '../palette.js';
 import { NoteTextEditor, NoteTextView } from './NoteText.js';
 
-interface StickyNoteCardProps {
+export interface StickyNoteCardProps {
   note: StickyNote;
   darkMode: boolean;
   isMobile: boolean;

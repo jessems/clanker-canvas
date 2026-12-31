@@ -2,7 +2,10 @@ import type {
   BoardBaseline,
   BoardDiff,
   BoardState,
+  Connector,
+  ConnectorDiffEntry,
   DeletedNoteEntry,
+  ElementKind,
   NoteChangeDetail,
   NoteDiffEntry,
   StickyNote,
@@ -17,7 +20,7 @@ function roundCoord(n: number): number {
 }
 
 /** Optional kind field for diff entries: omitted for sticky notes to keep payloads unchanged. */
-function kindField(n: StickyNote): { kind?: 'text' | 'line' } {
+function kindField(n: StickyNote): { kind?: Exclude<ElementKind, 'note'> } {
   const kind = elementKind(n);
   return kind === 'note' ? {} : { kind };
 }
@@ -27,6 +30,8 @@ function describe(n: { kind?: string; text: string; color?: string }, maxLen = 4
   const kind = elementKind(n);
   if (kind === 'text') return `text label "${truncate(n.text, maxLen)}"`;
   if (kind === 'line') return `line "${truncate(n.text, maxLen)}"`;
+  if (kind === 'decision') return `decision "${truncate(n.text, maxLen)}"`;
+  if (kind === 'box') return `box "${truncate(n.text, maxLen)}"`;
   return n.color ? `"${truncate(n.text, maxLen)}" [${n.color}]` : `"${truncate(n.text, maxLen)}"`;
 }
 
@@ -40,9 +45,43 @@ export function captureBaseline(board: BoardState): BoardBaseline {
   return {
     title: board.title,
     notes: board.notes.map((n) => ({ ...n })),
+    ...(board.connectors?.length ? { connectors: board.connectors.map((c) => ({ ...c })) } : {}),
     revision: board.revision,
     capturedAt: Date.now(),
   };
+}
+
+const CONNECTOR_FIELDS = ['from', 'to', 'label', 'route', 'fromSide', 'toSide', 'fromAt', 'toAt', 'bend'] as const;
+
+function diffConnectors(baseline: BoardBaseline, current: BoardState): BoardDiff['connectors'] {
+  const before = new Map((baseline.connectors ?? []).map((c) => [c.id, c]));
+  const after = new Map((current.connectors ?? []).map((c) => [c.id, c]));
+  const texts = new Map([...baseline.notes, ...current.notes].map((n) => [n.id, n.text]));
+  const entry = (c: Connector): ConnectorDiffEntry => ({
+    id: c.id, from: c.from, to: c.to, fromText: texts.get(c.from) ?? '', toText: texts.get(c.to) ?? '',
+    ...(c.label ? { label: c.label } : {}),
+  });
+  const added = [...after.values()].filter((c) => !before.has(c.id)).map(entry);
+  const deleted = [...before.values()].filter((c) => !after.has(c.id)).map(entry);
+  const updated = [...after.values()].flatMap((c) => {
+    const prev = before.get(c.id);
+    const changed = prev ? CONNECTOR_FIELDS.filter((f) => prev[f] !== c[f]) : [];
+    return changed.length ? [{ ...entry(c), changed }] : [];
+  });
+  return added.length || updated.length || deleted.length ? { added, updated, deleted } : undefined;
+}
+
+function describeConnector(c: ConnectorDiffEntry): string {
+  return `"${truncate(c.fromText, 32)}" → "${truncate(c.toText, 32)}"${c.label ? ` ("${truncate(c.label, 32)}")` : ''}`;
+}
+
+/** One line per arrow, so an agent can read a flow without matching IDs. */
+export function describeConnections(board: Pick<BoardState, 'notes' | 'connectors'>): string {
+  if (!board.connectors?.length) return '';
+  const texts = new Map(board.notes.map((n) => [n.id, n.text]));
+  return 'Arrows:\n' + board.connectors
+    .map((c) => `- ${describeConnector({ ...c, fromText: texts.get(c.from) ?? '', toText: texts.get(c.to) ?? '' })}`)
+    .join('\n');
 }
 
 export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): BoardDiff {
@@ -69,6 +108,11 @@ export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): 
 
     const changes: NoteChangeDetail = {};
     let modified = false;
+
+    if (elementKind(prev) !== elementKind(note)) {
+      changes.kind = { from: elementKind(prev), to: elementKind(note) };
+      modified = true;
+    }
 
     if (prev.text !== note.text) {
       changes.text = { from: prev.text, to: note.text };
@@ -133,14 +177,16 @@ export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): 
       ? { from: baseline.title, to: current.title }
       : undefined;
 
+  const connectors = diffConnectors(baseline, current);
   const hasChanges =
-    Boolean(titleChanged) || added.length > 0 || updated.length > 0 || deleted.length > 0;
+    Boolean(connectors) || Boolean(titleChanged) || added.length > 0 || updated.length > 0 || deleted.length > 0;
 
   const summary = formatDiffSummary({
     titleChanged,
     added,
     updated,
     deleted,
+    connectors,
     hasChanges,
   });
 
@@ -152,6 +198,7 @@ export function computeBoardDiff(baseline: BoardBaseline, current: BoardState): 
     added,
     updated,
     deleted,
+    ...(connectors ? { connectors } : {}),
     summary,
   };
 }
@@ -161,6 +208,7 @@ function formatDiffSummary(params: {
   added: StickyNote[];
   updated: NoteDiffEntry[];
   deleted: DeletedNoteEntry[];
+  connectors?: BoardDiff['connectors'];
   hasChanges: boolean;
 }): string {
   if (!params.hasChanges) {
@@ -181,6 +229,7 @@ function formatDiffSummary(params: {
   if (params.updated.length > 0) {
     const details = params.updated.map((entry) => {
       const ops: string[] = [];
+      if (entry.changes.kind) ops.push(`changed from ${entry.changes.kind.from} to ${entry.changes.kind.to}`);
       if (entry.changes.text) {
         ops.push(`edited text ("${truncate(entry.changes.text.from, 28)}" -> "${truncate(entry.changes.text.to, 28)}")`);
       }
@@ -204,6 +253,13 @@ function formatDiffSummary(params: {
     const labels = params.deleted.map((n) => describe({ kind: n.kind, text: n.text })).join(', ');
     parts.push(`Deleted ${params.deleted.length} note${params.deleted.length === 1 ? '' : 's'}: ${labels}.`);
   }
+
+  const { added = [], updated = [], deleted = [] } = params.connectors ?? {};
+  if (added.length) parts.push(`Added arrows: ${added.map(describeConnector).join(', ')}.`);
+  if (updated.length) {
+    parts.push(`Changed arrows: ${updated.map((c) => `${describeConnector(c)} (${c.changed.join(', ')})`).join('; ')}.`);
+  }
+  if (deleted.length) parts.push(`Deleted arrows: ${deleted.map(describeConnector).join(', ')}.`);
 
   return parts.join(' ');
 }

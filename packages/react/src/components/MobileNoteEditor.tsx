@@ -1,6 +1,6 @@
 import React from 'react';
-import { Check, Trash2 } from 'lucide-react';
-import { NOTE_COLORS, type NoteColor, type StickyNote } from '@clanker-canvas/core';
+import { Check, Diamond, Square, Trash2 } from 'lucide-react';
+import { elementKind, isBox, isCard, NOTE_COLORS, type CardKind, type NoteColor, type StickyNote } from '@clanker-canvas/core';
 import { NOTE_PALETTE } from '../palette.js';
 import { NoteTextEditor } from './NoteText.js';
 
@@ -10,6 +10,7 @@ interface MobileNoteEditorProps {
   darkMode: boolean;
   onTextChange: (id: string, text: string) => void;
   onColorChange: (id: string, color: NoteColor) => void;
+  onShapeChange: (note: StickyNote, kind: CardKind) => void;
   onDelete: (id: string) => void;
   onDone: () => void;
 }
@@ -20,6 +21,7 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
   darkMode,
   onTextChange,
   onColorChange,
+  onShapeChange,
   onDelete,
   onDone,
 }) => {
@@ -33,7 +35,7 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Edit sticky note"
+      aria-label={isBox(note) ? 'Edit box title' : 'Edit sticky note'}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) {
           onDone();
@@ -68,7 +70,7 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
             autoFocusKey={note.id}
             onChange={(text) => onTextChange(note.id, text)}
             onDone={onDone}
-            placeholder="Write a thought…"
+            placeholder={isBox(note) ? 'Name this box…' : 'Write a thought…'}
             style={{ color: ink }}
             className="relative max-h-[35dvh] min-h-[108px] w-full overflow-y-auto font-note text-[16px] leading-[1.5] font-medium"
           />
@@ -105,6 +107,16 @@ export const MobileNoteEditor: React.FC<MobileNoteEditorProps> = ({
             <Trash2 className="h-4 w-4" />
             <span>Delete</span>
           </button>
+          {isCard(note) && (
+            <button
+              type="button"
+              onClick={() => onShapeChange(note, elementKind(note) === 'decision' ? 'note' : 'decision')}
+              className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-[14px] font-semibold transition active:bg-black/10 dark:active:bg-white/10"
+            >
+              {elementKind(note) === 'decision' ? <Square className="h-4 w-4" /> : <Diamond className="h-4 w-4" />}
+              <span>{elementKind(note) === 'decision' ? 'Make it a note' : 'Make it a decision'}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

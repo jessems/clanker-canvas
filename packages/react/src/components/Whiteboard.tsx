@@ -1,37 +1,49 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   CopyPlus,
+  CornerDownRight,
+  Diamond,
   Maximize2,
   Minus,
+  MoveRight,
+  MoveUpRight,
   Pencil,
   Plus,
   Redo2,
   SeparatorHorizontal,
+  Square,
   Trash2,
   Type,
   Undo2,
   X,
 } from 'lucide-react';
 import {
-  DEFAULT_NOTE_HEIGHT,
-  DEFAULT_NOTE_WIDTH,
   generateNoteId,
   ELEMENT_SIZE,
+  changeShape,
   elementKind,
+  isCard,
   NOTE_COLORS,
-  type ElementKind,
+  type CardKind,
   type NoteColor,
   type StickyNote,
   type BoardOptions,
   type BoardState,
   type CanvasBoard,
+  placeOnSide, sideAnchor, sideAtPoint, CONNECTOR_SIDES, type Connector, type ConnectorPatch, type ConnectorRoute,
+  type ConnectorSide, type Point,
+  boxContents, boxesBackToFront, fitBox, isBox, isInside, isNested,
   snapMove, snapResize, type Guide, type Rect, type SpacingGuide,
 } from '@clanker-canvas/core';
 import { useBoardState, useWhiteboard } from '../hooks.js';
 import { NOTE_PALETTE } from '../palette.js';
 import { MobileHistory } from './MobileHistory.js';
 import { MobileNoteEditor } from './MobileNoteEditor.js';
+import { ConnectorLayer, type ConnectorDraft, type ConnectorEnd } from './ConnectorLayer.js';
+import { BoardBox } from './BoardBox.js';
 import { BoardMarker } from './BoardMarker.js';
+import { DecisionCard } from './DecisionCard.js';
 import { StickyNoteCard } from './StickyNoteCard.js';
 
 export interface Camera {
@@ -139,6 +151,44 @@ export function cameraForBounds(
   };
 }
 
+const NO_CONNECTORS: readonly Connector[] = [];
+
+/** Shape, direction, label and delete for the selected arrow. Shared by both toolbars. */
+function ConnectorControls({ connector, buttonClass, onRoute, onReverse, onLabel, onDelete }: {
+  connector: Connector;
+  buttonClass: string;
+  onRoute: (route: ConnectorRoute) => void;
+  onReverse: (connector: Connector) => void;
+  onLabel: (connector: Connector) => void;
+  onDelete: (connector: Connector) => void;
+}) {
+  const button = (label: string, icon: React.ReactNode, onClick: () => void, pressed?: boolean) => (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={[
+        'flex shrink-0 items-center justify-center transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10',
+        buttonClass,
+        pressed ? 'bg-black/10 text-[var(--ink-primary)] dark:bg-white/15' : 'text-[var(--ink-secondary)]',
+      ].join(' ')}
+    >
+      {icon}
+    </button>
+  );
+  return (
+    <>
+      {button('Straight arrow', <MoveRight className="h-4 w-4" />, () => onRoute('straight'), connector.route === 'straight')}
+      {button('Arrow with right-angled turns', <CornerDownRight className="h-4 w-4" />, () => onRoute('elbow'), connector.route === 'elbow')}
+      {button('Reverse arrow', <ArrowLeftRight className="h-4 w-4" />, () => onReverse(connector))}
+      {button('Label arrow', <Type className="h-4 w-4" />, () => onLabel(connector))}
+      {button('Delete arrow', <Trash2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />, () => onDelete(connector))}
+    </>
+  );
+}
+
 export function Whiteboard(props: WhiteboardProps) {
   if (props.board) return <Editor {...props} board={props.board} />;
   return <LocalWhiteboard {...props} />;
@@ -156,7 +206,7 @@ function Editor({
 }: WhiteboardProps & { board: CanvasBoard }) {
   const board = useBoardState(editor);
   const { canUndo, canRedo, pushHistory, createNote, updateNote, batchUpdateNotes,
-    deleteNotes, undo, redo } = editor;
+    deleteNotes, createConnector, updateConnector, deleteConnectors, undo, redo } = editor;
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -191,6 +241,23 @@ function Editor({
   const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+
+  // ---- Arrows ----
+  const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
+  const selectedConnectorIdRef = useRef(selectedConnectorId);
+  selectedConnectorIdRef.current = selectedConnectorId;
+  const [editingConnectorId, setEditingConnectorId] = useState<string | null>(null);
+  /** Shape for the next arrow: whatever was used last. */
+  const [activeRoute, setActiveRoute] = useState<ConnectorRoute>('straight');
+  /** Arrow tool. `from` is set once a first element was tapped. */
+  const [connecting, setConnecting] = useState<{ from?: string } | null>(null);
+  const [connectorDraft, setConnectorDraft] = useState<ConnectorDraft | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  // ---- Boxes ----
+  /** Box tool: the next drag on the canvas draws one. */
+  const [boxTool, setBoxTool] = useState(false);
+  const [boxDraft, setBoxDraft] = useState<Rect | null>(null);
 
   const textHistoryRecordedRef = useRef<string | null>(null);
 
@@ -361,8 +428,30 @@ function Editor({
     }
   }, [notes, editingNoteId, selectedIds]);
 
+  const connectors = board.connectors ?? NO_CONNECTORS;
+  const selectedConnector = connectors.find((c) => c.id === selectedConnectorId) ?? null;
+  // An arrow can disappear with its elements, or be deleted by someone else.
+  useLayoutEffect(() => {
+    if (selectedConnectorId && !connectors.some((c) => c.id === selectedConnectorId)) setSelectedConnectorId(null);
+    if (editingConnectorId && !connectors.some((c) => c.id === editingConnectorId)) setEditingConnectorId(null);
+    if (connecting?.from && !notes.some((n) => n.id === connecting.from)) setConnecting({});
+  }, [connectors, notes, selectedConnectorId, editingConnectorId, connecting]);
+  // Elements and arrows are selected one or the other, so the toolbar always fits the selection.
+  useEffect(() => {
+    if (selectedIds.size) setSelectedConnectorId(null);
+  }, [selectedIds]);
+
   const notesRef = useRef<StickyNote[]>(notes);
   notesRef.current = notes;
+
+  // Closing the text editor drops focus to the page, where board shortcuts such as undo don't work.
+  const wasEditingRef = useRef(false);
+  useEffect(() => {
+    if (wasEditingRef.current && !editingNoteId && document.activeElement === document.body) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
+    wasEditingRef.current = editingNoteId !== null;
+  }, [editingNoteId]);
 
   // Close mobile color drawer whenever selection changes
   useEffect(() => {
@@ -385,16 +474,18 @@ function Editor({
   }, []);
 
   const addNoteAt = useCallback(
-    (worldX: number, worldY: number, color = activeColor) => {
+    (worldX: number, worldY: number, kind: CardKind = 'note') => {
       const now = Date.now();
+      const { defaultWidth: width, defaultHeight: height } = ELEMENT_SIZE[kind];
       const note: StickyNote = {
         id: generateNoteId(),
+        ...(kind === 'note' ? {} : { kind }),
         text: '',
-        x: Math.round(worldX - DEFAULT_NOTE_WIDTH / 2),
-        y: Math.round(worldY - DEFAULT_NOTE_HEIGHT / 2),
-        width: DEFAULT_NOTE_WIDTH,
-        height: DEFAULT_NOTE_HEIGHT,
-        color,
+        x: Math.round(worldX - width / 2),
+        y: Math.round(worldY - height / 2),
+        width,
+        height,
+        color: activeColor,
         zIndex: nextZIndex(),
         createdAt: now,
         updatedAt: now,
@@ -406,18 +497,29 @@ function Editor({
     [activeColor, createNote, nextZIndex]
   );
 
-  const addNoteCenter = useCallback(() => {
+  const addNoteCenter = useCallback((kind: CardKind = 'note') => {
     const rect = containerRef.current?.getBoundingClientRect();
     const cam = cameraRef.current;
     const cx = ((rect?.width ?? 900) / 2 - cam.x) / cam.zoom;
     const cy = ((rect?.height ?? 600) / 2 - cam.y) / cam.zoom;
     const jitter = (notesRef.current.length % 5) * 20 - 40;
-    addNoteAt(cx + jitter, cy + jitter);
+    addNoteAt(cx + jitter, cy + jitter, kind);
   }, [addNoteAt]);
+
+  /** The Decision button: change the shape of the selected notes, or add a decision. */
+  const toggleDecision = useCallback(() => {
+    const cards = notesRef.current.filter((n) => selectedIdsRef.current.has(n.id) && isCard(n));
+    if (!cards.length) {
+      addNoteCenter('decision');
+      return;
+    }
+    const kind = cards.every((n) => elementKind(n) === 'decision') ? 'note' : 'decision';
+    batchUpdateNotes(cards.map((n) => ({ id: n.id, patch: changeShape(n, kind) })));
+  }, [addNoteCenter, batchUpdateNotes]);
 
   /** Add a text label or a release line where the user is looking, then name it. */
   const addMarkerCenter = useCallback(
-    (kind: Exclude<ElementKind, 'note'>) => {
+    (kind: 'text' | 'line') => {
       const rect = containerRef.current?.getBoundingClientRect();
       const cam = cameraRef.current;
       const viewW = (rect?.width ?? 900) / cam.zoom;
@@ -449,14 +551,253 @@ function Editor({
     [createNote, nextZIndex]
   );
 
+  /** Add a box and name it right away. */
+  const addBox = useCallback((area: Rect) => {
+    const size = ELEMENT_SIZE.box;
+    const now = Date.now();
+    const note: StickyNote = {
+      id: generateNoteId(),
+      kind: 'box',
+      text: '',
+      x: Math.round(area.x),
+      y: Math.round(area.y),
+      width: Math.round(Math.min(size.maxWidth, Math.max(size.minWidth, area.width))),
+      height: Math.round(Math.min(size.maxHeight, Math.max(size.minHeight, area.height))),
+      color: 'sand',
+      zIndex: nextZIndex(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    createNote(note);
+    setBoxTool(false);
+    setSelectedConnectorId(null);
+    setSelectedIds(new Set([note.id]));
+    setEditingNoteId(note.id);
+  }, [createNote, nextZIndex]);
+
+  /** The Box button: draw one around the selection right away, or by dragging on the canvas. */
+  const startBox = useCallback(() => {
+    const selected = notesRef.current.filter((n) => selectedIdsRef.current.has(n.id));
+    if (selected.length) {
+      addBox(fitBox(selected));
+      return;
+    }
+    setConnecting(null);
+    setSelectedConnectorId(null);
+    setBoxTool((on) => !on);
+  }, [addBox]);
+
+  /** On phones, dragging pans, so a box appears in view and is resized from its corner. */
+  const addBoxCenter = useCallback(() => {
+    const el = containerRef.current;
+    const cam = cameraRef.current;
+    const [w, h] = [(el?.clientWidth ?? 390) / cam.zoom, (el?.clientHeight ?? 700) / cam.zoom];
+    const [width, height] = [w * 0.8, h * 0.4];
+    addBox({ x: -cam.x / cam.zoom + (w - width) / 2, y: -cam.y / cam.zoom + (h - height) / 2, width, height });
+  }, [addBox]);
+
+  const drawBox = useCallback((e: PointerEvent) => {
+    const pointerId = e.pointerId;
+    const start = screenToWorld(e.clientX, e.clientY);
+    let area: Rect | null = null;
+    const cleanup = () => {
+      setBoxDraft(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', cleanup);
+      if (activeGestureCancelRef.current === cleanup) activeGestureCancelRef.current = null;
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!area && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
+      const p = screenToWorld(ev.clientX, ev.clientY);
+      area = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), width: Math.abs(p.x - start.x), height: Math.abs(p.y - start.y) };
+      setBoxDraft(area);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      const { defaultWidth: width, defaultHeight: height } = ELEMENT_SIZE.box;
+      addBox(area ?? { x: start.x - width / 2, y: start.y - height / 2, width, height });
+    };
+    activeGestureCancelRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cleanup);
+  }, [addBox, screenToWorld]);
+
+  const selectConnector = useCallback((id: string | null) => {
+    if (id) setSelectedIds(new Set());
+    setSelectedConnectorId(id);
+  }, []);
+
+  /** The topmost element under a point, with a little slack around its edge. */
+  const elementAt = useCallback((p: Point, except?: string): StickyNote | null => {
+    const slack = 14 / cameraRef.current.zoom;
+    const start = notesRef.current.find((n) => n.id === except);
+    // Boxes are behind everything else, and an arrow never joins a box to its own contents.
+    const elements = [...boxesBackToFront(notesRef.current), ...notesRef.current.filter((n) => !isBox(n))];
+    return elements
+      .filter((n) => n.id !== except && !(start && isNested(n, start))
+        && p.x >= n.x - slack && p.x <= n.x + n.width + slack && p.y >= n.y - slack && p.y <= n.y + n.height + slack)
+      .reduce<StickyNote | null>((top, n) => (!top || isBox(top) || n.zIndex >= top.zIndex ? n : top), null);
+  }, []);
+
+  const joinElements = useCallback((from: string, to: string, sides: { fromSide?: ConnectorSide; toSide?: ConnectorSide } = {}) => {
+    // Straight arrows keep pointing at each other as elements move. Elbows stay on the chosen sides.
+    const { id } = createConnector({ from, to, route: activeRoute, ...(activeRoute === 'elbow' ? sides : {}) });
+    setConnecting(null);
+    selectConnector(id);
+  }, [activeRoute, createConnector, selectConnector]);
+
+  /**
+   * Follow the pointer with one end of an arrow and call `onDrop` with the element it lands
+   * on. Used for new arrows and for moving either end of an existing one.
+   */
+  const dragConnectorEnd = useCallback((
+    e: PointerEvent,
+    start: Omit<ConnectorDraft, 'from' | 'to'> & { fixed: string; end: ConnectorEnd },
+    onDrop: (target: StickyNote | null, side: ConnectorSide | undefined, moved: boolean, at: number | undefined) => void,
+  ) => {
+    const { fixed, end, ...draft } = start;
+    const pointerId = e.pointerId;
+    const threshold = e.pointerType === 'touch' ? 7 : 4;
+    let moved = false;
+    const aim = (ev: PointerEvent) => {
+      const p = screenToWorld(ev.clientX, ev.clientY);
+      const target = elementAt(p, fixed);
+      const side = target ? sideAtPoint(target, p) : undefined;
+      return { p, target, side, at: target && side ? placeOnSide(target, side, p) : undefined };
+    };
+    const cleanup = () => {
+      setConnectorDraft(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', cleanup);
+      if (activeGestureCancelRef.current === cleanup) activeGestureCancelRef.current = null;
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || pinchStateRef.current) return;
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < threshold) return;
+      moved = true;
+      const { p, target, side: near, at: along } = aim(ev);
+      const side = draft.id || draft.route === 'elbow' ? near : undefined;
+      // Only an arrow that is already there keeps the exact place. New ones space themselves out.
+      const at = draft.id ? along : undefined;
+      const free = target?.id ?? p;
+      setConnectorDraft(end === 'to'
+        ? { ...draft, from: fixed, to: free, toSide: side, toAt: at }
+        : { ...draft, from: free, to: fixed, fromSide: side, fromAt: at });
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const { target, side, at } = aim(ev);
+      cleanup();
+      onDrop(target, side, moved, at);
+    };
+    activeGestureCancelRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cleanup);
+  }, [elementAt, screenToWorld]);
+
+  /** Start an arrow at an element: drag to another one, or tap this one and then the other. */
+  const startConnector = useCallback((e: PointerEvent, from: string, fromSide?: ConnectorSide) => {
+    dragConnectorEnd(e, { fixed: from, end: 'to', route: activeRoute, ...(fromSide && activeRoute === 'elbow' ? { fromSide } : {}) },
+      (target, toSide, moved) => {
+        if (moved) {
+          if (target) joinElements(from, target.id, { fromSide, toSide });
+          return;
+        }
+        setConnecting((current) => (current?.from && current.from !== from ? current : { from }));
+      });
+  }, [activeRoute, dragConnectorEnd, joinElements]);
+
+  const startEndDrag = useCallback((e: PointerEvent, connector: Connector, end: ConnectorEnd) => {
+    const { id, route, fromSide, toSide, fromAt, toAt } = connector;
+    const fixed = end === 'from' ? connector.to : connector.from;
+    dragConnectorEnd(e, { id, route, fromSide, toSide, fromAt, toAt, fixed, end }, (target, side, moved, at) => {
+      if (!moved || !target) return;
+      updateConnector(id, end === 'from'
+        ? { from: target.id, fromSide: side ?? 'auto', fromAt: at ?? null }
+        : { to: target.id, toSide: side ?? 'auto', toAt: at ?? null });
+    });
+  }, [dragConnectorEnd, updateConnector]);
+
+  const startBendDrag = useCallback((e: PointerEvent, connector: Connector, axis: 'x' | 'y') => {
+    const pointerId = e.pointerId;
+    const origin = connector.bend ?? 0;
+    let bend = origin;
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || pinchStateRef.current) return;
+      const by = (axis === 'x' ? ev.clientX - e.clientX : ev.clientY - e.clientY) / cameraRef.current.zoom;
+      if (!moved && Math.abs(by) * cameraRef.current.zoom < 3) return;
+      if (!moved) {
+        moved = true;
+        pushHistory();
+      }
+      // Returning close to the default place snaps back to it.
+      bend = Math.abs(origin + by) < SNAP_THRESHOLD_PX / cameraRef.current.zoom ? 0 : Math.round(origin + by);
+      updateConnector(connector.id, { bend }, { recordHistory: false, persist: false });
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (activeGestureCancelRef.current === finish) activeGestureCancelRef.current = null;
+      if (moved) updateConnector(connector.id, { bend }, { recordHistory: false });
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) finish();
+    };
+    activeGestureCancelRef.current = finish;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }, [pushHistory, updateConnector]);
+
+  /** The Arrow button: join two selected elements right away, or pick them one by one. */
+  const toggleConnecting = useCallback(() => {
+    const ids = [...selectedIdsRef.current];
+    if (ids.length === 2) {
+      joinElements(ids[0], ids[1]);
+      return;
+    }
+    setConnecting((current) => (current ? null : ids.length === 1 ? { from: ids[0] } : {}));
+    setBoxTool(false);
+    setSelectedIds(new Set());
+    setSelectedConnectorId(null);
+  }, [joinElements]);
+
+  const changeConnector = useCallback((patch: ConnectorPatch) => {
+    const id = selectedConnectorIdRef.current;
+    if (patch.route) setActiveRoute(patch.route);
+    if (id) updateConnector(id, patch);
+  }, [updateConnector]);
+
+  const reverseConnector = useCallback((c: Connector) => {
+    updateConnector(c.id, {
+      from: c.to, to: c.from, fromSide: c.toSide ?? 'auto', toSide: c.fromSide ?? 'auto',
+      fromAt: c.toAt ?? null, toAt: c.fromAt ?? null, bend: c.bend ?? 0,
+    });
+  }, [updateConnector]);
+
+  const deleteConnector = useCallback((id: string) => {
+    deleteConnectors([id]);
+    setSelectedConnectorId(null);
+  }, [deleteConnectors]);
+
   const duplicateSelected = useCallback(() => {
     const ids = selectedIdsRef.current;
     if (ids.size === 0) return;
-    const targets = notesRef.current.filter((n) => ids.has(n.id));
+    const inside = new Set(boxContents(notesRef.current, ids).map((n) => n.id));
+    const targets = notesRef.current.filter((n) => ids.has(n.id) || inside.has(n.id));
     if (targets.length === 0) return;
     const now = Date.now();
     let z = nextZIndex();
     const newIds: string[] = [];
+    const copies = new Map<string, string>();
     for (const orig of targets) {
       const dup: StickyNote = {
         ...orig,
@@ -469,9 +810,15 @@ function Editor({
       };
       createNote(dup);
       newIds.push(dup.id);
+      copies.set(orig.id, dup.id);
+    }
+    // Arrows between copied elements are copied too, as part of the same step.
+    for (const { id: _id, from, to, ...rest } of editor.getState().connectors ?? []) {
+      const [a, b] = [copies.get(from), copies.get(to)];
+      if (a && b) createConnector({ ...rest, from: a, to: b }, { recordHistory: false });
     }
     setSelectedIds(new Set(newIds));
-  }, [createNote, nextZIndex]);
+  }, [createConnector, createNote, editor, nextZIndex]);
 
   // Global multi-touch tracking for smooth 2-finger pinch-to-zoom + pan anywhere on canvas
   useEffect(() => {
@@ -536,6 +883,14 @@ function Editor({
   const handleCanvasPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!(e.target as HTMLElement).closest('button, input, textarea, [contenteditable]')) {
       rootRef.current?.focus({ preventScroll: true });
+    }
+    if (boxTool && !spacePressed && e.button === 0 && touchPointersRef.current.size === 0) {
+      // Draw over whatever is there. A second finger still pinches.
+      if (e.pointerType === 'touch') touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      e.stopPropagation();
+      setEditingNoteId(null);
+      drawBox(e.nativeEvent);
+      return;
     }
     if (e.pointerType !== 'touch') return;
 
@@ -654,6 +1009,9 @@ function Editor({
           e.preventDefault();
           deleteNotes(Array.from(selectedIdsRef.current));
           setSelectedIds(new Set());
+        } else if (selectedConnectorIdRef.current) {
+          e.preventDefault();
+          deleteConnector(selectedConnectorIdRef.current);
         }
         return;
       }
@@ -661,6 +1019,9 @@ function Editor({
       if (e.key === 'Escape') {
         setEditingNoteId(null);
         setSelectedIds(new Set());
+        setSelectedConnectorId(null);
+        setConnecting(null);
+        setBoxTool(false);
         setShowMobileColors(false);
       }
     };
@@ -678,11 +1039,12 @@ function Editor({
       root.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [deleteNotes, duplicateSelected, fitViewToNotes, redo, undo]);
+  }, [deleteConnector, deleteNotes, duplicateSelected, fitViewToNotes, redo, undo]);
 
   function beginPan(
     e: PointerEvent,
     target?: { id: string; onHold: (event: PointerEvent, note: StickyNote) => void },
+    onTap?: () => void,
   ) {
     const pointerId = e.pointerId;
     const startX = e.clientX;
@@ -727,6 +1089,10 @@ function Editor({
       cleanup();
 
       if (moved || e.pointerType !== 'touch') return;
+      if (onTap) {
+        onTap();
+        return;
+      }
       if (target) {
         // A stationary tap selects. Tapping the selected note again edits it.
         const { id } = target;
@@ -746,6 +1112,8 @@ function Editor({
         } else {
           lastCanvasTapRef.current = { time: now, x: ev.clientX, y: ev.clientY };
           setSelectedIds(new Set());
+          setSelectedConnectorId(null);
+          setConnecting(null);
         }
       }
     };
@@ -787,6 +1155,8 @@ function Editor({
     if (e.button !== 0) return;
 
     const worldStart = screenToWorld(e.clientX, e.clientY);
+    setSelectedConnectorId(null);
+    setConnecting(null);
     if (!e.shiftKey) {
       setSelectedIds(new Set());
     }
@@ -831,7 +1201,8 @@ function Editor({
 
       const hits = notesRef.current
         .filter(
-          (n) =>
+          // A box takes its contents along, so it has to be framed completely.
+          (n) => isBox(n) ? isInside(n, { x: minX, y: minY, width: maxX - minX, height: maxY - minY }) :
             n.x + n.width >= minX &&
             n.x <= maxX &&
             n.y + n.height >= minY &&
@@ -892,9 +1263,9 @@ function Editor({
         setSelectedIds(nextSelection);
       }
 
-      const draggedNoteIds = nextSelection.has(note.id)
-        ? Array.from(nextSelection)
-        : [note.id];
+      const grabbedIds = nextSelection.has(note.id) ? nextSelection : new Set([note.id]);
+      const contents = boxContents(notesRef.current, grabbedIds).sort((a, b) => a.zIndex - b.zIndex);
+      const draggedNoteIds = [...grabbedIds, ...contents.map((n) => n.id)];
 
       if (isTouch) setDraggingIds(new Set(draggedNoteIds));
 
@@ -1117,12 +1488,63 @@ function Editor({
     e.stopPropagation();
     if (editingNoteId && editingNoteId !== note.id) setEditingNoteId(null);
     setShowMobileColors(false);
+    if (connecting) {
+      const from = connecting.from;
+      // Second tap finishes the arrow. Otherwise this element is where it starts.
+      const start = from && notes.find((n) => n.id === from);
+      if (start && isNested(start, note)) return;
+      if (from && from !== note.id) joinElements(from, note.id);
+      else startConnector(e.nativeEvent, note.id);
+      return;
+    }
     if (e.pointerType === 'touch') {
       beginPan(e.nativeEvent, { id: note.id, onHold: start });
     } else {
       start(e.nativeEvent, note);
     }
   }
+
+  // Arrows are memoized, so give them handlers that never change.
+  const connectorHandlers = {
+    onPointerDown(e: React.PointerEvent, id: string) {
+      if (pinchStateRef.current || touchPointersRef.current.size > 1 || spacePressed || e.button !== 0) return;
+      e.stopPropagation();
+      if (editingNoteId) setEditingNoteId(null);
+      if (e.pointerType === 'touch') beginPan(e.nativeEvent, undefined, () => selectConnector(id));
+      else selectConnector(id);
+    },
+    onEndPointerDown(e: React.PointerEvent, id: string, end: ConnectorEnd) {
+      const connector = connectors.find((c) => c.id === id);
+      if (!connector || pinchStateRef.current || touchPointersRef.current.size > 1 || e.button !== 0) return;
+      e.stopPropagation();
+      startEndDrag(e.nativeEvent, connector, end);
+    },
+    onBendPointerDown(e: React.PointerEvent, id: string, axis: 'x' | 'y') {
+      const connector = connectors.find((c) => c.id === id);
+      if (!connector || pinchStateRef.current || touchPointersRef.current.size > 1 || e.button !== 0) return;
+      e.stopPropagation();
+      startBendDrag(e.nativeEvent, connector, axis);
+    },
+    onStartEdit(id: string) {
+      selectConnector(id);
+      setEditingConnectorId(id);
+    },
+    onLabelDone(id: string, label: string | null) {
+      setEditingConnectorId(null);
+      rootRef.current?.focus({ preventScroll: true });
+      const current = connectors.find((c) => c.id === id)?.label ?? '';
+      if (label !== null && label.trim() !== current) updateConnector(id, { label: label.trim() });
+    },
+  };
+  const connectorHandlersRef = useRef(connectorHandlers);
+  connectorHandlersRef.current = connectorHandlers;
+  const [stableConnectorHandlers] = useState<typeof connectorHandlers>(() => ({
+    onPointerDown: (...args) => connectorHandlersRef.current.onPointerDown(...args),
+    onEndPointerDown: (...args) => connectorHandlersRef.current.onEndPointerDown(...args),
+    onBendPointerDown: (...args) => connectorHandlersRef.current.onBendPointerDown(...args),
+    onStartEdit: (...args) => connectorHandlersRef.current.onStartEdit(...args),
+    onLabelDone: (...args) => connectorHandlersRef.current.onLabelDone(...args),
+  }));
 
   const handleTextChange = useCallback(
     (id: string, text: string, autoHeight?: number) => {
@@ -1187,7 +1609,87 @@ function Editor({
   const singleSelectedNote = singleSelectedId
     ? notes.find((n) => n.id === singleSelectedId) ?? null
     : null;
+  const selectedCards = notes.filter((n) => selectedIds.has(n.id) && isCard(n));
+  const decisionsSelected = selectedCards.length > 0 && selectedCards.every((n) => elementKind(n) === 'decision');
   const currentDotColor: NoteColor = singleSelectedNote?.color ?? activeColor;
+
+  // Spotlighting a box also lights what is in it.
+  const spotlight = spotlightIds
+    ? new Set([...spotlightIds, ...boxContents(notes, spotlightIds).map((n) => n.id)])
+    : spotlightIds;
+
+  const renderElement = (note: StickyNote) => {
+    const Element = isBox(note) ? BoardBox : elementKind(note) === 'decision' ? DecisionCard : isCard(note) ? StickyNoteCard : BoardMarker;
+    const dimmed = spotlight ? !spotlight.has(note.id) : false;
+    return (
+    // The wrapper only carries the spotlight fade; elements position themselves.
+    <div
+      key={note.id}
+      onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHoveredId(note.id); }}
+      onPointerLeave={() => setHoveredId((id) => (id === note.id ? null : id))}
+      style={spotlightIds !== undefined ? {
+        opacity: dimmed ? 0.16 : 1,
+        filter: dimmed ? 'saturate(0.4)' : undefined,
+        transition: 'opacity 450ms ease, filter 450ms ease',
+      } : undefined}
+    >
+    <Element
+      note={note}
+      darkMode={darkMode}
+      isMobile={isMobile}
+      isSelected={selectedIds.has(note.id)}
+      isEditing={editingNoteId === note.id}
+      isDragging={draggingIds.has(note.id)}
+      isAgentAnimating={animatingIds?.has(note.id) ?? false}
+      isHighlighted={highlightedIds?.has(note.id) ?? false}
+      onPointerDownMove={(e, note) => handleNotePointerDown(e, note, startNoteMove)}
+      onPointerDownResize={(e, note) => handleNotePointerDown(e, note, startNoteResize)}
+      onStartEdit={(id) => {
+        if (connecting) return;
+        setSelectedIds(new Set([id]));
+        setEditingNoteId(id);
+      }}
+      onEndEdit={handleEndEdit}
+      onTextChange={handleTextChange}
+      onDelete={(id) => {
+        deleteNotes([id]);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }}
+    />
+    {/* Pull an arrow out of any side */}
+    {!isMobile && !hideToolbar && hoveredId === note.id && !connectorDraft && !connecting && !boxTool
+      && editingNoteId !== note.id && draggingIds.size === 0 && camera.zoom > 0.35
+      && CONNECTOR_SIDES.filter((side) => elementKind(note) !== 'line' || side === 'top' || side === 'bottom')
+        .map((side) => {
+          const p = sideAnchor(note, side);
+          const size = 20 / camera.zoom;
+          return (
+            <div
+              key={side}
+              data-connector-start={side}
+              title="Drag to another element to draw an arrow"
+              onPointerDown={(e) => {
+                if (e.button !== 0 || spacePressed) return;
+                e.stopPropagation();
+                startConnector(e.nativeEvent, note.id, side);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              style={{
+                transform: `translate3d(${p.x - size / 2}px, ${p.y - size / 2}px, 0)`, width: size, height: size,
+              }}
+              className="connector-start"
+            >
+              <div className="connector-dot" style={{ transform: `scale(${1 / camera.zoom})` }} />
+            </div>
+          );
+        })}
+    </div>
+    );
+  };
 
   const gridSpacing = Math.max(12, 24 * camera.zoom);
   const dotRadius = Math.max(0.8, 1.15 * Math.min(1.2, camera.zoom));
@@ -1209,7 +1711,8 @@ function Editor({
           onPointerDown={handleCanvasPointerDown}
           onDoubleClick={(e) => {
             if (isMobile) return; // Mobile double-tap handled in touch pointer flow
-            if ((e.target as HTMLElement).closest('[data-note-id]')) return;
+            const over = (e.target as HTMLElement).closest<HTMLElement>('[data-note-id]');
+            if (over && over.dataset.kind !== 'box') return;
             const world = screenToWorld(e.clientX, e.clientY);
             addNoteAt(world.x, world.y);
           }}
@@ -1222,6 +1725,7 @@ function Editor({
           }}
           className={[
             'relative h-full w-full',
+            connecting || boxTool ? 'whiteboard-connecting' : '',
             isPanning ? 'cursor-grabbing' : spacePressed ? 'cursor-grab' : 'cursor-default',
           ].join(' ')}
         >
@@ -1234,46 +1738,34 @@ function Editor({
             className="pointer-events-none absolute top-0 left-0 h-0 w-0"
           >
             <div className="pointer-events-auto">
-              {notes.map((note) => {
-                const Element = elementKind(note) === 'note' ? StickyNoteCard : BoardMarker;
-                const dimmed = spotlightIds ? !spotlightIds.has(note.id) : false;
-                return (
-                // The wrapper only carries the spotlight fade; elements position themselves.
-                <div
-                  key={note.id}
-                  style={spotlightIds !== undefined ? {
-                    opacity: dimmed ? 0.16 : 1,
-                    filter: dimmed ? 'saturate(0.4)' : undefined,
-                    transition: 'opacity 450ms ease, filter 450ms ease',
-                  } : undefined}
-                >
-                <Element
-                  note={note}
-                  darkMode={darkMode}
-                  isMobile={isMobile}
-                  isSelected={selectedIds.has(note.id)}
-                  isEditing={editingNoteId === note.id}
-                  isDragging={draggingIds.has(note.id)}
-                  isAgentAnimating={animatingIds?.has(note.id) ?? false}
-                  isHighlighted={highlightedIds?.has(note.id) ?? false}
-                  onPointerDownMove={(e, note) => handleNotePointerDown(e, note, startNoteMove)}
-                  onPointerDownResize={(e, note) => handleNotePointerDown(e, note, startNoteResize)}
-                  onStartEdit={(id) => {
-                    setSelectedIds(new Set([id]));
-                    setEditingNoteId(id);
-                  }}
-                  onEndEdit={handleEndEdit}
-                  onTextChange={handleTextChange}
-                  onDelete={(id) => {
-                    deleteNotes([id]);
-                    setSelectedIds((prev) => {
-                      const next = new Set(prev);
-                      next.delete(id);
-                      return next;
-                    });
-                  }}
-                />
-                </div>
+              {/* Boxes first, so arrows and notes are drawn over them */}
+              {boxesBackToFront(notes).map(renderElement)}
+              <ConnectorLayer
+                notes={notes}
+                connectors={connectors}
+                zoom={camera.zoom}
+                isMobile={isMobile}
+                selectedId={selectedConnectorId}
+                editingId={editingConnectorId}
+                draft={connectorDraft}
+                animatingIds={animatingIds}
+                spotlightIds={spotlight}
+                {...stableConnectorHandlers}
+              />
+              {notes.filter((n) => !isBox(n)).map(renderElement)}
+              {/* Where the arrow being drawn starts or would land */}
+              {[connecting?.from, connectorDraft?.from, connectorDraft?.to].map((id, i) => {
+                const target = typeof id === 'string' && notes.find((n) => n.id === id);
+                return target && (
+                  <div
+                    key={i}
+                    className="connector-target"
+                    style={{
+                      transform: `translate3d(${target.x - 5}px, ${target.y - 5}px, 0)`,
+                      width: target.width + 10,
+                      height: target.height + 10,
+                    }}
+                  />
                 );
               })}
             </div>
@@ -1355,6 +1847,13 @@ function Editor({
               );
             })}
 
+            {boxDraft && (
+              <div
+                style={{ transform: `translate3d(${boxDraft.x}px, ${boxDraft.y}px, 0)`, width: boxDraft.width, height: boxDraft.height }}
+                className="pointer-events-none absolute top-0 left-0 rounded-[10px] border-2 border-amber-600 bg-amber-400/10"
+              />
+            )}
+
             {/* Marquee multi-select rectangle (desktop) */}
             {marquee && (
               <div
@@ -1384,6 +1883,40 @@ function Editor({
             </div>
           )}
         </div>
+
+        {boxTool && !hideToolbar && (
+          <div className="pointer-events-none absolute inset-x-3 top-[76px] z-40 flex justify-center">
+            <div role="status" className="studio-panel pointer-events-auto flex items-center gap-2 rounded-xl py-1 pr-1 pl-3 text-[13px] font-semibold">
+              <span>Drag to draw a box</span>
+              <button
+                type="button"
+                onClick={() => setBoxTool(false)}
+                aria-label="Cancel box"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-secondary)] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {connecting && !hideToolbar && (
+          <div className="pointer-events-none absolute inset-x-3 top-[76px] z-40 flex justify-center">
+            <div role="status" className="studio-panel pointer-events-auto flex items-center gap-2 rounded-xl py-1 pr-1 pl-3 text-[13px] font-semibold">
+              <span>{connecting.from
+                ? isMobile ? 'Now tap what it points to' : 'Now click what it points to'
+                : isMobile ? 'Tap where the arrow starts' : 'Click where the arrow starts, or drag from one to another'}</span>
+              <button
+                type="button"
+                onClick={() => setConnecting(null)}
+                aria-label="Cancel arrow"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-secondary)] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Mobile Floating Bottom Dock (< 640px) — single-row, thumb-sized controls */}
         <footer
@@ -1427,22 +1960,57 @@ function Editor({
                 <span className="hidden @min-[420px]:inline">Edit</span>
               </button>
             )}
-            {selectedIds.size === 0 && (
+            {selectedConnector && (
+              <ConnectorControls
+                connector={selectedConnector}
+                buttonClass="h-11 w-11 rounded-xl"
+                onRoute={(route) => changeConnector({ route })}
+                onReverse={reverseConnector}
+                onLabel={(c) => setEditingConnectorId(c.id)}
+                onDelete={(c) => deleteConnector(c.id)}
+              />
+            )}
+            {selectedIds.size === 0 && !selectedConnector && (
               <button
                 type="button"
-                onClick={addNoteCenter}
+                onClick={toggleConnecting}
+                aria-label="Draw an arrow"
+                aria-pressed={!!connecting}
+                className={[
+                  'order-1 flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10',
+                  connecting ? 'bg-black/10 dark:bg-white/15' : '',
+                ].join(' ')}
+              >
+                <MoveUpRight className="h-4 w-4" />
+              </button>
+            )}
+            {selectedIds.size === 0 && !selectedConnector && (
+              <button
+                type="button"
+                onClick={addBoxCenter}
+                aria-label="Add a box"
+                className="order-1 flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
+              >
+                <Square className="h-4 w-4" />
+              </button>
+            )}
+            {selectedIds.size === 0 && !selectedConnector && (
+              <button
+                type="button"
+                onClick={() => addNoteCenter()}
                 style={{
                   backgroundColor: NOTE_PALETTE[activeColor].swatch,
                   color: NOTE_PALETTE[activeColor].lightText,
                 }}
+                aria-label="Note"
                 className="flex h-11 items-center gap-1 rounded-xl px-3 text-[13.5px] font-semibold shadow-xs transition active:scale-[0.98]"
               >
                 <Plus className="h-4 w-4" />
-                <span>Note</span>
+                <span className="hidden @min-[380px]:inline">Note</span>
               </button>
             )}
 
-            <button
+            {!selectedConnector && <button
               type="button"
               onClick={() => setShowMobileColors(v => !v)}
               aria-label={selectedIds.size ? 'Change note color' : 'Pick default sticky note color'}
@@ -1453,7 +2021,7 @@ function Editor({
                 style={{ backgroundColor: NOTE_PALETTE[currentDotColor].swatch }}
                 className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
               />
-            </button>
+            </button>}
 
             {selectedIds.size > 0 ? (
               <>
@@ -1485,12 +2053,12 @@ function Editor({
                   <X className="h-4 w-4" />
                 </button>
               </>
-            ) : (
+            ) : !selectedConnector && (
               <button
                 type="button"
                 onClick={() => fitViewToNotes(notes)}
                 aria-label="Fit all notes"
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
+                className="order-2 flex h-11 w-11 items-center justify-center rounded-xl text-[var(--ink-secondary)] active:bg-black/5 dark:active:bg-white/10"
               >
                 <Maximize2 className="h-4 w-4" />
               </button>
@@ -1507,12 +2075,26 @@ function Editor({
             {/* Add Note */}
             <button
               type="button"
-              onClick={addNoteCenter}
+              onClick={() => addNoteCenter()}
               title="Add sticky note (or double-click canvas)"
               className="flex h-8 items-center gap-1.5 rounded-xl bg-amber-300/90 px-3 text-[13px] font-semibold text-amber-950 transition hover:bg-amber-300 active:scale-[0.98]"
             >
               <Plus className="h-4 w-4" />
               <span>Note</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleDecision}
+              title={decisionsSelected ? 'Turn back into a note' : selectedCards.length ? 'Turn into a decision' : 'Add a decision: a diamond for a question'}
+              aria-label={selectedCards.length ? 'Decision shape' : 'Add decision'}
+              aria-pressed={selectedCards.length ? decisionsSelected : undefined}
+              className={[
+                'flex h-8 items-center gap-1 rounded-xl px-2.5 text-[13px] font-semibold transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10',
+                decisionsSelected ? 'bg-black/10 text-[var(--ink-primary)] dark:bg-white/15' : 'text-[var(--ink-secondary)]',
+              ].join(' ')}
+            >
+              <Diamond className="h-4 w-4" />
+              <span>Decision</span>
             </button>
             <button
               type="button"
@@ -1534,9 +2116,50 @@ function Editor({
               <SeparatorHorizontal className="h-4 w-4" />
               <span>Line</span>
             </button>
+            <button
+              type="button"
+              onClick={startBox}
+              title="Draw a box around things, or around the selection"
+              aria-label="Draw a box"
+              aria-pressed={boxTool}
+              className={[
+                'flex h-8 items-center gap-1 rounded-xl px-2.5 text-[13px] font-semibold transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10',
+                boxTool ? 'bg-black/10 text-[var(--ink-primary)] dark:bg-white/15' : 'text-[var(--ink-secondary)]',
+              ].join(' ')}
+            >
+              <Square className="h-4 w-4" />
+              <span>Box</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleConnecting}
+              title="Draw an arrow between two elements (or drag from the dots on a note's edge)"
+              aria-label="Draw an arrow"
+              aria-pressed={!!connecting}
+              className={[
+                'flex h-8 items-center gap-1 rounded-xl px-2.5 text-[13px] font-semibold transition hover:bg-black/5 hover:text-[var(--ink-primary)] dark:hover:bg-white/10',
+                connecting ? 'bg-black/10 text-[var(--ink-primary)] dark:bg-white/15' : 'text-[var(--ink-secondary)]',
+              ].join(' ')}
+            >
+              <MoveUpRight className="h-4 w-4" />
+              <span>Arrow</span>
+            </button>
+
+            {selectedConnector && (
+              <div className="flex items-center gap-0.5 px-1">
+                <ConnectorControls
+                  connector={selectedConnector}
+                  buttonClass="h-8 w-8 rounded-lg"
+                  onRoute={(route) => changeConnector({ route })}
+                  onReverse={reverseConnector}
+                  onLabel={(c) => setEditingConnectorId(c.id)}
+                  onDelete={(c) => deleteConnector(c.id)}
+                />
+              </div>
+            )}
 
             {/* 7 Curated Color Swatches */}
-            <div className="flex items-center gap-1.5 px-1.5">
+            <div className={selectedConnector ? 'hidden' : 'flex items-center gap-1.5 px-1.5'}>
               {NOTE_COLORS.map((color) => (
                 <button
                   key={color}
@@ -1651,6 +2274,10 @@ function Editor({
             note={editingNote}
             darkMode={darkMode}
             onTextChange={(id, text) => handleTextChange(id, text)}
+            onShapeChange={(note, kind) => {
+              textHistoryRecordedRef.current = null;
+              updateNote(note.id, changeShape(note, kind));
+            }}
             onColorChange={(id, color) => {
               textHistoryRecordedRef.current = null;
               updateNote(id, { color }, { recordHistory: true, persist: true });

@@ -2,6 +2,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   boardGuidance,
+  CONNECTOR_LIMITS,
+  CONNECTOR_ROUTES,
+  CONNECTOR_SIDES,
+  describeConnections,
   generateBoardSlug,
   isValidBoardSlug,
   BOARD_TEMPLATES,
@@ -15,6 +19,7 @@ import {
   type CanvasBoard,
   type Arrangement,
   type NoteMutation,
+  type ConnectorInput,
   type LayoutMode,
   type LayoutNoteInput,
   type WalkthroughInput,
@@ -30,12 +35,15 @@ const NoteTextSchema = z.string().max(4000).describe('One concrete idea per note
 const KindSchema = z
   .enum(ELEMENT_KINDS)
   .optional()
-  .describe('Element kind. "note" (default): a sticky note. "text": a free-standing label, e.g. a heading. "line": a horizontal divider whose text is its label, e.g. a release line in a story map. A line without x and y goes below all content, spanning it.');
+  .describe('Element kind. "note" (default): a sticky note. "decision": a note shaped as a diamond, for a question with several ways on. "text": a free-standing label, e.g. a heading. "line": a horizontal divider whose text is its label, e.g. a release line in a story map. A line without x and y goes below all content, spanning it. "box": a rectangle behind other elements whose text is its title, for grouping them. Give a box "around" to fit it to elements.');
 
 const SizeDescription = {
-  width: 'Optional width in pixels. Notes 150-640 (default 220), text 80-1600 (default 260), lines 120-8000 (default: span the content).',
-  height: 'Optional height in pixels. Notes 100-640 (default: fits the text, at least 160), text 32-480 (default: fits the text). Elements you add on top of others move down until they no longer overlap. Lines have a fixed height.',
+  width: 'Optional width in pixels. Notes and decisions 150-640 (default 220, decisions 240), text 80-1600 (default 260), lines 120-8000 (default: span the content), boxes 120-8000 (default 520).',
+  height: 'Optional height in pixels. Notes 100-640 (default: fits the text, at least 160), text 32-480 (default: fits the text), boxes 80-8000 (default 340). Elements you add on top of others move down until they no longer overlap. Lines have a fixed height.',
 };
+
+const AroundSchema = z.array(z.string().min(1).max(64)).max(200).optional()
+  .describe('Boxes only: IDs of elements to draw the box around, including ones added in this call. Sets its position and size, so omit x, y, width and height.');
 
 const LayoutNoteInputSchema = z.object({
   id: z.string().min(1).max(64).optional().describe('Optional stable note ID to preserve across replacements'),
@@ -47,7 +55,20 @@ const LayoutNoteInputSchema = z.object({
   y: z.number().finite().optional().describe('Optional explicit Y coordinate (used in freeform layout)'),
   width: z.number().finite().optional().describe(SizeDescription.width),
   height: z.number().finite().optional().describe(SizeDescription.height),
+  around: AroundSchema,
 });
+
+const connectorFields = {
+  from: z.string().min(1).max(64).describe('ID of the element the arrow starts at'),
+  to: z.string().min(1).max(64).describe('ID of the element the arrow points to'),
+  label: z.string().max(CONNECTOR_LIMITS.label).optional().describe('Short label on the arrow, e.g. "Yes" or "No". An empty string removes it.'),
+  route: z.enum(CONNECTOR_ROUTES).optional().describe('"straight" (default): one line. "elbow": horizontal and vertical stretches with right-angled turns, best for flowcharts.'),
+  fromSide: z.enum([...CONNECTOR_SIDES, 'auto']).optional().describe('Side the arrow leaves from. Default "auto": the side facing the other element.'),
+  toSide: z.enum([...CONNECTOR_SIDES, 'auto']).optional().describe('Side the arrow arrives at. Default "auto": the side facing the other element.'),
+  fromAt: z.number().min(0).max(1).optional().describe('Place along fromSide, from 0 (left or top) to 1. Usually omit it: arrows sharing a side space themselves out. Needs fromSide.'),
+  toAt: z.number().min(0).max(1).optional().describe('Place along toSide, from 0 (left or top) to 1. Usually omit it. Needs toSide.'),
+};
+const ConnectorInputSchema = z.object({ id: z.string().min(1).max(64).optional(), ...connectorFields });
 
 const readSchema = {
   view: z
@@ -63,6 +84,8 @@ const replaceSchema = {
     .default('clusters')
     .describe(layoutGuide),
   notes: z.array(LayoutNoteInputSchema).max(200).describe('Full set of sticky notes to render'),
+  connectors: z.array(ConnectorInputSchema).max(CONNECTOR_LIMITS.count).optional()
+    .describe('Arrows between these notes. Give notes an id to refer to them. Omitting this removes existing arrows.'),
 };
 
 const mutateSchema = {
@@ -78,6 +101,7 @@ const mutateSchema = {
         y: z.number().finite().optional(),
         width: z.number().finite().optional().describe(SizeDescription.width),
         height: z.number().finite().optional().describe(SizeDescription.height),
+        around: AroundSchema,
         nearNoteId: z
           .string()
           .optional()
@@ -86,11 +110,12 @@ const mutateSchema = {
     )
     .max(100)
     .optional()
-    .describe('New elements to add: sticky notes by default, or text labels and lines via kind'),
+    .describe('New elements to add: sticky notes by default, or text labels, lines and boxes via kind'),
   update: z
     .array(
       z.object({
         id: z.string().min(1),
+        kind: z.enum(['note', 'decision']).optional().describe('Change a sticky note into a decision, or back'),
         text: NoteTextSchema.optional(),
         color: NoteColorSchema.optional(),
         x: z.number().finite().optional(),
@@ -101,12 +126,19 @@ const mutateSchema = {
     )
     .max(200)
     .optional()
-    .describe('Existing sticky notes to update by ID'),
+    .describe('Existing elements to update by ID. Moving a box moves everything inside it, unless you also change its size.'),
   deleteIds: z
     .array(z.string().min(1))
     .max(200)
     .optional()
-    .describe('IDs of sticky notes to delete'),
+    .describe('IDs of sticky notes to delete. Arrows attached to them go too. Deleting a box keeps its contents.'),
+  addConnectors: z.array(ConnectorInputSchema).max(200).optional()
+    .describe('Arrows to add between elements, including notes added in this call with an id. Arrows follow the elements when they move.'),
+  updateConnectors: z.array(z.object({
+    id: z.string().min(1), ...connectorFields,
+    from: connectorFields.from.optional(), to: connectorFields.to.optional(),
+  })).max(200).optional().describe('Existing arrows to update by ID'),
+  deleteConnectorIds: z.array(z.string().min(1)).max(CONNECTOR_LIMITS.count).optional().describe('IDs of arrows to delete'),
 };
 
 const arrangeSchema = {
@@ -150,7 +182,7 @@ function walkthroughReply(url: string, removed: boolean, warnings: string[], ste
 const descriptions = {
   get_board: 'Read at the start of every turn. Use view "full" when opening a board, then read changes. Check edits, moves and deletions before responding. Spatial groups and guidance are tentative.',
   set_board: 'Replace the entire board. Omitted notes disappear. Only use for initial setup on an empty board or an explicitly requested reset. Prefer mutate_notes for edits.',
-  mutate_notes: 'Prefer this for incremental edits. Update only changed fields by ID. Use nearNoteId to add related ideas without moving existing notes. Confirm deletions when intent is unclear.',
+  mutate_notes: 'Prefer this for incremental edits. Update only changed fields by ID. Use nearNoteId to add related ideas without moving existing notes. Confirm deletions when intent is unclear. Add arrows between elements with addConnectors.',
   set_walkthrough: 'Create or replace the board\'s walkthrough: a narrated tour people play from a link. Each step zooms to its focus elements and shows its narration word by word. Plan it like a short talk: an intro, then one step per section in a sensible order, ending with the takeaway. Write narration to the viewer and keep each step short. Lay out the board first, then read it with view "full" for element IDs. Replaces any existing walkthrough.',
   arrange_notes: 'Apply a layout to the whole board, preserving text. Only reorganize with permission. Use mutate_notes for individual moves. Freeform keeps existing positions.',
 };
@@ -221,6 +253,7 @@ function formatChangesText(params: {
     added: diff.added.map((n) => ({ id: n.id, ...(n.kind ? { kind: n.kind } : {}), text: n.text, color: n.color, x: n.x, y: n.y, width: n.width, height: n.height })),
     updated: diff.updated,
     deleted: diff.deleted,
+    ...(diff.connectors ? { connectors: diff.connectors } : {}),
     guidance: boardGuidance(board, params.spatial, diff),
   };
   return [
@@ -253,6 +286,8 @@ function formatBoardPayloadText(params: {
   }
 
   sections.push(`\nSpatial constellation:\n${params.spatial.summary}`);
+  const connections = describeConnections(params.board);
+  if (connections) sections.push(`\n${connections}`);
 
   const jsonPayload = {
     boardId: params.board.id,
@@ -274,6 +309,9 @@ function formatBoardPayloadText(params: {
       width: n.width,
       height: n.height,
     })),
+    ...(params.board.connectors ? {
+      connectors: params.board.connectors.map(({ createdAt: _created, updatedAt: _updated, bend: _bend, ...c }) => c),
+    } : {}),
   };
 
   sections.push(`\nStructured JSON:\n${JSON.stringify(jsonPayload, null, 2)}`);
@@ -283,7 +321,7 @@ function formatBoardPayloadText(params: {
 
 type Snapshot = { board: BoardState; spatial: SpatialAnalysis };
 type Target = { boardId: string };
-type Setup = Target & { title?: string; notes: LayoutNoteInput[]; layout?: LayoutMode };
+type Setup = Target & { title?: string; notes: LayoutNoteInput[]; connectors?: ConnectorInput[]; layout?: LayoutMode };
 
 /** The host owns routing, durable storage, waiting and the read cursor. */
 export interface BoardBackend {
@@ -335,6 +373,8 @@ export function createHostedBoardTools(
           .max(200)
           .optional()
           .describe('Optional initial sticky notes to place on the canvas'),
+        connectors: z.array(ConnectorInputSchema).max(CONNECTOR_LIMITS.count).optional()
+          .describe('Arrows between the initial notes. Give notes an id to refer to them.'),
         template: z
           .enum(BOARD_TEMPLATES.map((t) => t.id) as [string, ...string[]])
           .optional()
@@ -345,7 +385,7 @@ export function createHostedBoardTools(
           ),
       },
     },
-    async ({ title, layout, notes, template: templateId }) => {
+    async ({ title, layout, notes, connectors, template: templateId }) => {
       const boardId = generateBoardSlug();
       const stub = getStub(boardId);
       const template = findTemplate(templateId);
@@ -353,6 +393,7 @@ export function createHostedBoardTools(
         boardId,
         title: title ?? template?.title,
         notes: template ? template.elements : notes,
+        connectors: template ? undefined : connectors,
         layout: template ? 'freeform' : layout,
       });
       const url = getUrl(boardId);
@@ -417,13 +458,14 @@ export function createHostedBoardTools(
         ...replaceSchema,
       },
     },
-    async ({ boardId: rawBoardId, title, layout, notes }) => {
+    async ({ boardId: rawBoardId, title, layout, notes, connectors }) => {
       const boardId = parseBoardId(rawBoardId);
       const stub = getStub(boardId);
       const { board, spatial } = await stub.replaceBoard({
         boardId,
         title,
         notes,
+        connectors,
         layout,
       });
       const url = getUrl(boardId);
@@ -454,15 +496,12 @@ export function createHostedBoardTools(
         ...mutateSchema,
       },
     },
-    async ({ boardId: rawBoardId, title, add, update, deleteIds }) => {
+    async ({ boardId: rawBoardId, ...mutation }) => {
       const boardId = parseBoardId(rawBoardId);
       const stub = getStub(boardId);
       const res = await stub.mutateNotes({
         boardId,
-        title,
-        add,
-        update,
-        deleteIds,
+        ...mutation,
       });
       const url = getUrl(boardId);
 

@@ -45,6 +45,16 @@ A walkthrough is a narrated tour that sits on top of a board. Ask the agent to â
 
 Viewers can pause (tap the board or press Space), skip (swipe or use the arrow keys) and leave at any time (âœ• or Esc) to explore the board. Phones get a bottom sheet with large captions. Desktops get a centered panel. The board header shows a **Walkthrough** button whenever the board has one. Only agents can save walkthroughs. Edits in the browser keep the walkthrough, and steps skip elements that were deleted. A walkthrough link is the board link, so whoever receives it can also edit the board.
 
+## Arrows
+
+A decision is a note shaped as a diamond, for a question with several ways on. Press **Decision** to add one, or to turn the selected notes into decisions and back. On a phone, the button is in the note's editor.
+
+Boxes group other elements in a titled rectangle. Press **Box** and drag on the canvas, or select notes first to draw one around them (on a phone, the box button adds one to resize). Moving a box takes along everything completely inside it, and so does duplicating it. Deleting it keeps the contents. Double-click the title to change it, or anywhere else in the box to add a note.
+
+Arrows join two elements and follow them when they move, resize or get rearranged. To draw one, drag from a dot on a note's edge to another element, or press **Arrow** and pick the two elements (tap them on a phone). With an arrow selected, the toolbar switches it between straight and right-angled turns, reverses it, labels it or deletes it. Drag an end to attach it to another element or to a specific side, or slide it along the edge. Arrows on the same side otherwise space themselves out; drop an end back in the middle for that. Drag the square handle to move a turn. Right-angled arrows go around the two elements they join, but not around other notes. Deleting an element deletes its arrows, and undo brings both back.
+
+Agents add arrows with `connectors` in `create_board` and `set_board`, and with `addConnectors`, `updateConnectors` and `deleteConnectorIds` in `mutate_notes`.
+
 ## Reuse the whiteboard
 
 [Embed Clanker Canvas in another app](packages/README.md) with `@clanker-canvas/core` for local state, layout and agent context, `@clanker-canvas/react` for the editor, and optional `@clanker-canvas/mcp` for agent tools. Run `npm run pack:packages` to build installable tarballs. The [local MCP example](examples/local-mcp.mjs) saves a board to a JSON file.
@@ -71,7 +81,7 @@ For user journeys, agents default to `flow`. Steps run left to right in a horizo
 | `create_board` | Create a new live whiteboard with optional title, initial sticky notes, and constellation layout (`clusters`, `columns`, `grid`, `flow`, `radial`, `freeform`). |
 | `get_board` | Call at the start of every user message. Returns what the user changed since the agent's last read plus spatial clusters, or "no changes". `view: "full"` returns every note. |
 | `set_board` | Replace the board with a new constellation and animate updates live in the open browser. |
-| `mutate_notes` | Incrementally add, edit, move, recolor, resize, or delete notes (or rename the board) live. |
+| `mutate_notes` | Incrementally add, edit, move, recolor, resize, or delete notes (or rename the board) live. Adds, edits and deletes arrows too. |
 | `arrange_notes` | Re-arrange existing notes into a clean non-overlapping constellation without rewriting their text. |
 | `wait_for_user` | Only when the user asks the agent to wait. Blocks until the user clicks **Send** (shown while the agent waits); returns `{ status: "submitted", diff, spatial, notes }` or `{ status: "still_editing" }` after ~45s so the agent can seamlessly re-wait. |
 | `set_walkthrough` | Save a narrated tour of the board: a title, an optional intro and up to 40 steps, each with caption text and the element IDs to zoom to. Returns the `/<board>/walkthrough` link. `remove: true` deletes it. |

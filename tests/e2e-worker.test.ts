@@ -590,4 +590,63 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
 
     browser.close();
   });
+
+  it('syncs arrows between agents and browsers, and keeps them for older clients', async () => {
+    type Arrow = { id: string; from: string; to: string; route: string; label?: string; toSide?: string };
+    const textOf = (r: unknown) => (r as { content: Array<{ text?: string }> }).content.map((c) => c.text ?? '').join('\n');
+    const mutate = async (args: Record<string, unknown>) => mcpClient.callTool({ name: 'mutate_notes', arguments: { boardId, ...args } });
+    const created = extractJsonFromToolResult(await mcpClient.callTool({
+      name: 'create_board',
+      arguments: {
+        title: 'Decision', layout: 'flow',
+        notes: [{ id: 'ask', text: 'Plan ready?' }, { id: 'go', text: 'Start' }, { id: 'fix', text: 'Fix it' }],
+        connectors: [{ id: 'yes', from: 'ask', to: 'go', label: 'Yes' }],
+      },
+    })) as { boardId: string; connectors: Arrow[] };
+    const boardId = created.boardId;
+    expect(created.connectors).toEqual([{ id: 'yes', from: 'ask', to: 'go', route: 'straight', label: 'Yes' }]);
+
+    const bad = await mutate({ addConnectors: [{ from: 'ask', to: 'nowhere' }] }) as { isError?: boolean };
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('no element with ID "nowhere"');
+
+    const browser = new TestBrowserSocket(boardId);
+    const other = new TestBrowserSocket(boardId);
+    await Promise.all([browser.open(), other.open()]);
+    const init = await browser.nextMessage((m) => m.type === 'board:init');
+    expect(init.type === 'board:init' && init.board.connectors).toHaveLength(1);
+    const settle = async () => {
+      browser.send({ type: 'ping' });
+      await browser.nextMessage((m) => m.type === 'pong');
+      const snapshot = await (await fetch(`${BASE_URL}/api/boards/${boardId}`)).json() as { board: { connectors?: Arrow[]; notes: never[] } };
+      return snapshot.board;
+    };
+
+    // A person draws, bends and reattaches an arrow. Another open browser sees it.
+    const now = Date.now();
+    browser.send({ type: 'connector:create', connector: { id: 'no', from: 'ask', to: 'go', route: 'elbow', createdAt: now, updatedAt: now } });
+    const live = await other.nextMessage((m) => m.type === 'board:state' && m.board.connectors?.length === 2);
+    expect(live.type).toBe('board:state');
+    browser.send({ type: 'connector:update', id: 'no', patch: { to: 'fix', toSide: 'top', label: 'No' } });
+    browser.send({ type: 'connector:update', id: 'no', patch: { to: 'gone' } });
+    browser.send({ type: 'connector:create', connector: { id: 'bad', from: 'ask', to: 'gone', route: 'elbow', createdAt: now, updatedAt: now } });
+    expect((await settle()).connectors).toMatchObject([{ id: 'yes' }, { id: 'no', to: 'fix', toSide: 'top', label: 'No' }]);
+
+    const changes = textOf(await mcpClient.callTool({ name: 'get_board', arguments: { boardId } }));
+    expect(changes).toContain('Added arrows: "Plan ready?" → "Fix it" ("No").');
+
+    // A tab from before arrows existed syncs without them: they stay.
+    const { notes } = await settle();
+    browser.send({ type: 'board:sync_state', title: 'Decision', notes });
+    expect((await settle()).connectors).toHaveLength(2);
+
+    // Agent edits, then deleting a note takes its arrow along.
+    await mutate({ updateConnectors: [{ id: 'yes', route: 'elbow' }] });
+    browser.send({ type: 'note:delete', ids: ['fix'] });
+    expect((await settle()).connectors).toMatchObject([{ id: 'yes', route: 'elbow' }]);
+    await mutate({ deleteConnectorIds: ['yes'] });
+    expect(await settle()).not.toHaveProperty('connectors');
+    browser.close();
+    other.close();
+  });
 });

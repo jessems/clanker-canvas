@@ -84,3 +84,151 @@
   font: 600 10px/1.4 'Inter', sans-serif;
   white-space: nowrap;
 }
+
+/* Arrows between elements */
+.connector-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.connector {
+  cursor: pointer;
+  transition: opacity 450ms ease;
+}
+.connector path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.connector-line {
+  stroke: var(--ink-secondary);
+  stroke-width: 2;
+}
+.connector-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  touch-action: none;
+}
+.connector:hover .connector-line {
+  stroke: var(--ink-primary);
+}
+.connector-selected .connector-line,
+.connector-selected:hover .connector-line,
+.connector-draft .connector-line {
+  stroke: #d97706;
+  stroke-width: 2.5;
+}
+.connector-draft .connector-line:first-child {
+  stroke-dasharray: 7 6;
+}
+.connector-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 220px;
+  width: max-content;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--canvas-bg);
+  color: var(--ink-primary);
+  font: 600 14px/1.4 'Nunito', 'Inter', ui-rounded, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: none;
+}
+.connector-label-input {
+  min-width: 72px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  outline: 2px solid #d97706;
+  background: transparent;
+  color: inherit;
+  /* 16px keeps iOS Safari from zooming in on focus. */
+  font: 600 16px/1.4 'Nunito', 'Inter', ui-rounded, sans-serif;
+  text-align: center;
+}
+.connector-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.connector-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #d97706;
+  border-radius: 999px;
+  background: var(--canvas-bg);
+}
+.connector-dot-bend {
+  border-radius: 3px;
+  background: #d97706;
+}
+.connector-start {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: crosshair;
+  touch-action: none;
+}
+.connector-start .connector-dot {
+  transition: background-color 120ms ease;
+}
+.connector-start:hover .connector-dot {
+  background: #d97706;
+}
+.connector-target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9997;
+  border: 2px solid #d97706;
+  border-radius: 10px;
+  pointer-events: none;
+}
+@keyframes clankerCanvasConnectorSettle {
+  0%, 70% { opacity: 0; }
+  100% { opacity: 1; }
+}
+.connector-settling {
+  animation: clankerCanvasConnectorSettle 620ms ease 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .connector-settling { animation: none; }
+}
+
+.whiteboard-connecting,
+.whiteboard-connecting [data-note-id],
+.whiteboard-connecting .connector {
+  cursor: crosshair;
+}
+
+/* Decisions: a note shaped as a diamond */
+.decision-card { pointer-events: none; }
+.decision-card svg { filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.12)); }
+.decision-lifted svg { filter: drop-shadow(0 10px 14px rgb(0 0 0 / 0.2)); }
+.decision-shape {
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  pointer-events: fill;
+}
+.decision-ring {
+  fill: none;
+  stroke: rgb(245 158 11 / 0.7);
+  stroke-width: 6;
+  stroke-linejoin: round;
+}

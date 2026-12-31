@@ -3,8 +3,12 @@ import type { ClientMessage, ServerMessage } from '../shared/protocol.js';
 import {
   detectSpatialClusters, captureBaseline, computeBoardDiff, layoutConstellation,
   mutateBoardNotes, arrangeBoardNotes, type NoteMutation,
+  createConnectors, normalizeConnectors, patchConnector, resetBends, type Connector, type ConnectorInput,
   clampElementDimensions,
   elementKind,
+  type ElementKind,
+  isCard,
+  type NotePatch,
   generateNoteId,
   normalizeColor,
   type BoardBaseline,
@@ -30,6 +34,7 @@ interface BoardMetaRow {
   baseline_json: string | null;
   pending_submission_json: string | null;
   walkthrough_json: string | null;
+  connectors_json: string | null;
 }
 
 interface NoteRow {
@@ -62,7 +67,7 @@ export interface WaitForUserResult {
 }
 
 /** Kind field as stored on board elements: omitted for sticky notes, so note payloads are unchanged. */
-function withKind(kind: string): { kind?: 'text' | 'line' } {
+function withKind(kind: string): { kind?: Exclude<ElementKind, 'note'> } {
   const k = elementKind({ kind });
   return k === 'note' ? {} : { kind: k };
 }
@@ -104,7 +109,7 @@ export class BoardDO extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       );
     `);
-    // Element kinds (note, text, line) arrived after the first boards were created.
+    // Element kinds (note, text, line, box) arrived after the first boards were created.
     const columns = this.sql.exec<{ name: string }>(`PRAGMA table_info(notes)`).toArray();
     if (!columns.some((c) => c.name === 'kind')) {
       this.sql.exec(`ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`);
@@ -113,12 +118,15 @@ export class BoardDO extends DurableObject<Env> {
     if (!metaColumns.some((c) => c.name === 'walkthrough_json')) {
       this.sql.exec(`ALTER TABLE board_meta ADD COLUMN walkthrough_json TEXT`);
     }
+    if (!metaColumns.some((c) => c.name === 'connectors_json')) {
+      this.sql.exec(`ALTER TABLE board_meta ADD COLUMN connectors_json TEXT`);
+    }
   }
 
   private getMetaRow(): BoardMetaRow | null {
     const rows = this.sql
       .exec<Record<string, SqlStorageValue>>(
-        `SELECT id, title, revision, created_at, updated_at, baseline_json, pending_submission_json, walkthrough_json FROM board_meta WHERE singleton = 1`
+        `SELECT id, title, revision, created_at, updated_at, baseline_json, pending_submission_json, walkthrough_json, connectors_json FROM board_meta WHERE singleton = 1`
       )
       .toArray();
     if (rows.length === 0) return null;
@@ -133,6 +141,7 @@ export class BoardDO extends DurableObject<Env> {
       pending_submission_json:
         row.pending_submission_json == null ? null : String(row.pending_submission_json),
       walkthrough_json: row.walkthrough_json == null ? null : String(row.walkthrough_json),
+      connectors_json: row.connectors_json == null ? null : String(row.connectors_json),
     };
   }
 
@@ -198,9 +207,29 @@ export class BoardDO extends DurableObject<Env> {
         revision: meta.revision,
         createdAt: meta.created_at,
         updatedAt: meta.updated_at,
+        ...this.connectorField(meta, notes),
         ...this.parseWalkthrough(meta),
       },
     };
+  }
+
+  /** Stored connectors whose elements still exist. The field is absent when there are none. */
+  private connectorField(meta: BoardMetaRow, notes: StickyNote[]): { connectors?: Connector[] } {
+    if (!meta.connectors_json) return {};
+    try {
+      const connectors = normalizeConnectors(JSON.parse(meta.connectors_json) as ConnectorInput[], notes);
+      return connectors.length ? { connectors } : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveConnectors(connectors: readonly ConnectorInput[], notes = this.readNotes()): void {
+    const valid = normalizeConnectors(connectors, notes);
+    this.sql.exec(
+      `UPDATE board_meta SET connectors_json = ? WHERE singleton = 1`,
+      valid.length ? JSON.stringify(valid) : null
+    );
   }
 
   private parseWalkthrough(meta: BoardMetaRow): { walkthrough?: Walkthrough } {
@@ -274,7 +303,8 @@ export class BoardDO extends DurableObject<Env> {
   async showcase() {
     const meta = this.getMetaRow();
     if (!meta || meta.id !== this.env.SHOWCASE_BOARD_ID) return null;
-    return { title: meta.title, revision: meta.revision, updatedAt: meta.updated_at, notes: this.readNotes() };
+    const notes = this.readNotes();
+    return { title: meta.title, revision: meta.revision, updatedAt: meta.updated_at, notes, ...this.connectorField(meta, notes) };
   }
 
   private broadcast(message: ServerMessage, exclude?: WebSocket): void {
@@ -295,17 +325,20 @@ export class BoardDO extends DurableObject<Env> {
     boardId: string;
     title?: string;
     notes?: LayoutNoteInput[];
+    connectors?: ConnectorInput[];
     layout?: LayoutMode;
   }): Promise<{ board: BoardState; spatial: SpatialAnalysis }> {
     const title = params.title?.trim() || 'Untitled Brainstorm';
-    this.ensureBoard(params.boardId, title);
 
     const laidOut =
       params.notes && params.notes.length > 0
-        ? layoutConstellation(params.notes, params.layout ?? 'clusters')
+        ? layoutConstellation(params.notes, params.layout ?? 'clusters', undefined, params.connectors)
         : [];
+    const connectors = createConnectors(params.connectors, laidOut);
 
+    this.ensureBoard(params.boardId, title);
     this.replaceAllNotesInDb(laidOut);
+    this.saveConnectors(connectors, laidOut);
     this.bumpMeta(title);
 
     const { board } = this.readBoardState(params.boardId);
@@ -355,14 +388,17 @@ export class BoardDO extends DurableObject<Env> {
     boardId: string;
     title?: string;
     notes: LayoutNoteInput[];
+    connectors?: ConnectorInput[];
     layout?: LayoutMode;
   }): Promise<{ board: BoardState; spatial: SpatialAnalysis }> {
     const { board: prevBoard } = this.readBoardState(params.boardId);
     const wasEmpty = prevBoard.notes.length === 0;
     const prevIds = new Set(prevBoard.notes.map((n) => n.id));
 
-    const laidOut = layoutConstellation(params.notes, params.layout ?? 'clusters');
+    const laidOut = layoutConstellation(params.notes, params.layout ?? 'clusters', undefined, params.connectors);
+    const connectors = createConnectors(params.connectors, laidOut);
     this.replaceAllNotesInDb(laidOut);
+    this.saveConnectors(connectors, laidOut);
     this.bumpMeta(params.title?.trim() || prevBoard.title);
 
     const { board } = this.readBoardState(params.boardId);
@@ -396,8 +432,10 @@ export class BoardDO extends DurableObject<Env> {
   }> {
     const { board: prevBoard } = this.readBoardState(params.boardId);
     const wasEmpty = prevBoard.notes.length === 0;
-    const { notes: nextNotes, addedIds, updatedIds, deletedIds } = mutateBoardNotes(prevBoard.notes, params);
+    const { notes: nextNotes, connectors, addedIds, updatedIds, deletedIds } =
+      mutateBoardNotes(prevBoard.notes, params, prevBoard.connectors);
     this.replaceAllNotesInDb(nextNotes);
+    this.saveConnectors(connectors, nextNotes);
     this.bumpMeta(params.title?.trim());
 
     const { board } = this.readBoardState(params.boardId);
@@ -432,8 +470,9 @@ export class BoardDO extends DurableObject<Env> {
       return { board: prevBoard, spatial: detectSpatialClusters([]) };
     }
 
-    const merged = arrangeBoardNotes(prevBoard.notes, params);
+    const merged = arrangeBoardNotes(prevBoard.notes, params, prevBoard.connectors);
     this.replaceAllNotesInDb(merged);
+    this.saveConnectors(resetBends(prevBoard.connectors), merged);
     this.bumpMeta();
 
     const { board } = this.readBoardState(params.boardId);
@@ -669,6 +708,35 @@ export class BoardDO extends DurableObject<Env> {
         for (const id of parsed.ids) {
           this.sql.exec(`DELETE FROM notes WHERE id = ?`, id);
         }
+        // Drop their arrows too, so an ID that comes back doesn't bring old ones along.
+        this.saveConnectors(this.readBoardState(boardId).board.connectors ?? []);
+        this.bumpMeta();
+        break;
+      }
+
+      case 'connector:create': {
+        const { board: prev } = this.readBoardState(boardId);
+        const others = (prev.connectors ?? []).filter((c) => c.id !== parsed.connector.id);
+        this.saveConnectors([...others, { ...parsed.connector, updatedAt: now }], prev.notes);
+        this.bumpMeta();
+        break;
+      }
+
+      case 'connector:update': {
+        const { board: prev } = this.readBoardState(boardId);
+        const { id, patch } = parsed;
+        const known = (end?: string) => end === undefined || prev.notes.some((n) => n.id === end);
+        // Someone else may have deleted the element this arrow was just attached to.
+        if (known(patch.from) && known(patch.to)) {
+          this.saveConnectors((prev.connectors ?? []).map((c) => (c.id === id ? patchConnector(c, patch, now) : c)), prev.notes);
+        }
+        this.bumpMeta();
+        break;
+      }
+
+      case 'connector:delete': {
+        const { board: prev } = this.readBoardState(boardId);
+        this.saveConnectors((prev.connectors ?? []).filter((c) => !parsed.ids.includes(c.id)), prev.notes);
         this.bumpMeta();
         break;
       }
@@ -697,6 +765,7 @@ export class BoardDO extends DurableObject<Env> {
           };
         });
         this.replaceAllNotesInDb(sanitized);
+        if (parsed.connectors) this.saveConnectors(parsed.connectors, sanitized);
         this.bumpMeta(parsed.title.slice(0, 120));
         break;
       }
@@ -726,7 +795,7 @@ export class BoardDO extends DurableObject<Env> {
 
   private applyNotePatch(
     id: string,
-    patch: Partial<Pick<StickyNote, 'text' | 'x' | 'y' | 'width' | 'height' | 'color' | 'zIndex'>>,
+    patch: NotePatch,
     now: number
   ): void {
     const rows = this.sql
@@ -737,8 +806,9 @@ export class BoardDO extends DurableObject<Env> {
       .toArray();
     if (rows.length === 0) return;
     const cur = rows[0];
+    const kind = isCard({ kind: String(cur.kind) }) && patch.kind && isCard(patch) ? patch.kind : String(cur.kind);
     const dims = clampElementDimensions(
-      elementKind({ kind: String(cur.kind) }),
+      elementKind({ kind }),
       typeof patch.width === 'number' ? patch.width : Number(cur.width),
       typeof patch.height === 'number' ? patch.height : Number(cur.height)
     );
@@ -758,7 +828,8 @@ export class BoardDO extends DurableObject<Env> {
         : Number(cur.z_index);
 
     this.sql.exec(
-      `UPDATE notes SET text = ?, x = ?, y = ?, width = ?, height = ?, color = ?, z_index = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE notes SET kind = ?, text = ?, x = ?, y = ?, width = ?, height = ?, color = ?, z_index = ?, updated_at = ? WHERE id = ?`,
+      kind,
       nextText,
       nextX,
       nextY,
