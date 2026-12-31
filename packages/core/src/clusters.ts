@@ -1,5 +1,6 @@
 import type { SpatialAnalysis, SpatialCluster, StickyNote } from './types.js';
-import { elementKind } from './types.js';
+import { elementKind, isCard } from './types.js';
+import { boxContents, isBox } from './boxes.js';
 
 /**
  * Edge-to-edge Euclidean distance between two axis-aligned rectangles.
@@ -65,23 +66,29 @@ export function detectSpatialClusters(
 ): SpatialAnalysis {
   // Only sticky notes form clusters. A wide release line or a heading would otherwise
   // bridge unrelated groups; they are listed separately in the summary.
-  const notes = elements.filter((e) => elementKind(e) === 'note');
+  const notes = elements.filter(isCard);
   const markers = describeMarkers(elements);
   const analysis = clusterNotes(notes, gapThreshold);
   return markers ? { ...analysis, summary: `${analysis.summary}\n${markers}` } : analysis;
 }
 
-/** Text labels and lines, top to bottom, so an agent can relate notes to them by y. */
+/** Text labels, lines and boxes, top to bottom, so an agent can relate notes to them by y. */
 function describeMarkers(elements: StickyNote[]): string {
   const items = elements
-    .filter((e) => elementKind(e) !== 'note')
+    .filter((e) => !isCard(e))
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((e) => {
+      if (isBox(e)) {
+        const inside = boxContents(elements, new Set([e.id])).map((c) => `"${truncate(c.text)}"`);
+        return `- Box "${truncate(e.text)}" at x ${Math.round(e.x)}–${Math.round(e.x + e.width)}, y ${Math.round(e.y)}–${Math.round(e.y + e.height)}, `
+          + (inside.length ? `containing ${inside.join(', ')}` : 'empty');
+      }
       const kind = elementKind(e) === 'line' ? 'Line' : 'Text label';
       const span = elementKind(e) === 'line' ? `, x ${Math.round(e.x)}–${Math.round(e.x + e.width)}` : `, x ${Math.round(e.x)}`;
       return `- ${kind} "${truncate(e.text)}" at y ${Math.round(e.y)}${span}`;
     });
-  return items.length ? `Labels and lines (top to bottom):\n${items.join('\n')}` : '';
+  const heading = elements.some(isBox) ? 'Labels, lines and boxes' : 'Labels and lines';
+  return items.length ? `${heading} (top to bottom):\n${items.join('\n')}` : '';
 }
 
 function clusterNotes(

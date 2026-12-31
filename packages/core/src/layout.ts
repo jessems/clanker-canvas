@@ -2,17 +2,20 @@ import {
   clampElementDimensions,
   clampNoteDimensions,
   elementKind,
+  isCard,
   ELEMENT_SIZE,
   type ElementKind,
   DEFAULT_NOTE_HEIGHT,
   DEFAULT_NOTE_WIDTH,
   generateNoteId,
   normalizeColor,
+  type ConnectorInput,
   type LayoutMode,
   type LayoutNoteInput,
   type NoteColor,
   type StickyNote,
 } from './types.js';
+import { fitBox, followContents, isBox } from './boxes.js';
 
 const NOTE_GAP = 28;
 const CLUSTER_GAP = 180;
@@ -40,6 +43,9 @@ function estimateHeight(text: string, width: number, explicitHeight?: number): n
   return clampNoteDimensions(width, Math.max(DEFAULT_NOTE_HEIGHT, Math.min(340, needed))).height;
 }
 
+/** A diamond only has room for text around its middle, so it needs more height than a note. */
+export const DECISION_TEXT = { width: 0.62, height: 0.42 } as const;
+
 /** Height for an element of the given kind, estimated from its text unless set explicitly. */
 export function estimateElementHeight(
   kind: ElementKind,
@@ -48,7 +54,14 @@ export function estimateElementHeight(
   explicitHeight?: number
 ): number {
   if (kind === 'note') return estimateHeight(text, width, explicitHeight);
+  if (kind === 'decision') {
+    if (Number.isFinite(explicitHeight)) return clampElementDimensions(kind, width, explicitHeight).height;
+    const perLine = Math.max(8, Math.floor((width * DECISION_TEXT.width) / 8.5));
+    const rows = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
+    return clampElementDimensions(kind, width, Math.max(DEFAULT_NOTE_HEIGHT, Math.ceil((rows * 22) / DECISION_TEXT.height))).height;
+  }
   if (kind === 'line') return ELEMENT_SIZE.line.defaultHeight;
+  if (kind === 'box') return clampElementDimensions('box', width, explicitHeight).height;
   if (typeof explicitHeight === 'number' && Number.isFinite(explicitHeight)) {
     return clampElementDimensions('text', width, explicitHeight).height;
   }
@@ -76,6 +89,12 @@ export function placeLine(
     y: Math.round(maxY + NOTE_GAP),
     width: clampElementDimensions('line', width ?? maxX - minX + 80).width,
   };
+}
+
+function measure(input: LayoutNoteInput): { width: number; height: number } {
+  const kind = elementKind(input);
+  const { width } = clampElementDimensions(kind, input.width, input.height);
+  return { width, height: estimateElementHeight(kind, input.text, width, input.height) };
 }
 
 function makeNote(
@@ -126,8 +145,9 @@ function intersects(
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-/** Pairs of elements whose boxes overlap, so text on one hides part of the other. */
-export function countOverlaps(elements: StickyNote[]): number {
+/** Pairs of elements that overlap, so text on one hides part of the other. Boxes sit behind everything. */
+export function countOverlaps(all: StickyNote[]): number {
+  const elements = all.filter((e) => !isBox(e));
   let count = 0;
   elements.forEach((a, i) => {
     for (const b of elements.slice(i + 1)) if (intersects(a, b)) count++;
@@ -143,12 +163,13 @@ export function countOverlaps(elements: StickyNote[]): number {
  * under a row of notes, can land on the notes above it. Elements that share a y form a
  * row and move together, and each move carries over to the rows below, so columns, rows,
  * spacing and the order of story map slices stay intact. Other elements stay put.
+ * Boxes are meant to have elements on top of them, so they neither move nor get in the way.
  */
 export function settleOverlaps(elements: StickyNote[], movable: ReadonlySet<string>): StickyNote[] {
-  const placed = elements.filter((e) => !movable.has(e.id));
+  const placed = elements.filter((e) => !movable.has(e.id) && !isBox(e));
   const rows = new Map<number, StickyNote[]>();
   for (const e of elements) {
-    if (movable.has(e.id)) rows.set(e.y, [...(rows.get(e.y) ?? []), e]);
+    if (movable.has(e.id) && !isBox(e)) rows.set(e.y, [...(rows.get(e.y) ?? []), e]);
   }
   const settled = new Map<string, StickyNote>();
   let offset = 0;
@@ -259,13 +280,60 @@ function groupNotes(inputs: LayoutNoteInput[]): Array<{ key: string; items: Layo
   }));
 }
 
+/** Room between steps of a flow: enough for the arrows and labels that join them. */
+function flowGap(connectors: readonly ConnectorInput[]): number {
+  if (!connectors.length) return NOTE_GAP + 16;
+  return connectors.some((c) => c.label?.trim()) ? 108 : 72;
+}
+
+/** Where a new box goes: around the elements it names, at its coordinates, or in free space. */
+export function placeBox(input: LayoutNoteInput, elements: StickyNote[], anchor?: { x: number; y: number }): StickyNote {
+  const named = [...new Set(input.around)].map((id) => {
+    const element = elements.find((e) => e.id === id);
+    if (!element) throw new Error(`Cannot draw box "${input.text}" around "${id}": no element with that ID.`);
+    return element;
+  });
+  const now = Date.now();
+  const make = (at: { x: number; y: number; width?: number; height?: number }) =>
+    makeNote({ ...input, width: at.width ?? input.width, height: at.height ?? input.height }, at.x, at.y, 1, now, 'sand');
+  if (named.length) return make(fitBox(named));
+  if (Number.isFinite(input.x) && Number.isFinite(input.y)) return make({ x: input.x!, y: input.y! });
+  const { width, height } = clampElementDimensions('box', input.width, input.height);
+  return make(findOpenPosition(elements, width, height, anchor));
+}
+
 /**
- * Generates non-overlapping sticky note coordinates for any constellation layout mode.
+ * Generates non-overlapping coordinates for any constellation layout mode. Boxes go in last,
+ * behind the other elements.
  */
 export function layoutConstellation(
   inputs: LayoutNoteInput[],
   mode: LayoutMode = 'clusters',
-  origin = { x: 80, y: 80 }
+  origin = { x: 80, y: 80 },
+  connectors: readonly ConnectorInput[] = []
+): StickyNote[] {
+  if (!inputs.some(isBox)) return layoutElements(inputs, mode, origin, connectors);
+  const named = inputs.map((input) => ({ ...input, id: input.id?.trim() || generateNoteId() }));
+  const elements = layoutElements(named.filter((i) => !isBox(i)), mode, origin, connectors);
+  const asked = new Map(named.map((i) => [i.id, i]));
+  const before = elements.map((e) => {
+    const { x, y } = asked.get(e.id)!;
+    return Number.isFinite(x) && Number.isFinite(y) ? { ...e, x: x!, y: y! } : e;
+  });
+  const placed = [...elements];
+  for (const input of named.filter(isBox)) {
+    const box = placeBox(input, placed, origin);
+    const fits = mode === 'freeform' && !input.around?.length;
+    placed.push({ ...(fits ? followContents(box, before, elements) : box), zIndex: placed.length + 1 });
+  }
+  return placed;
+}
+
+function layoutElements(
+  inputs: LayoutNoteInput[],
+  mode: LayoutMode,
+  origin: { x: number; y: number },
+  connectors: readonly ConnectorInput[]
 ): StickyNote[] {
   if (inputs.length === 0) return [];
   const now = Date.now();
@@ -292,9 +360,9 @@ export function layoutConstellation(
 
   // Structured layouts arrange sticky notes only. Labels and lines keep explicit
   // coordinates, or are placed after the notes (lines below them, spanning their width).
-  const others = inputs.filter((i) => elementKind(i) !== 'note');
+  const others = inputs.filter((i) => !isCard(i));
   if (others.length > 0) {
-    const notes = layoutNotes(inputs.filter((i) => elementKind(i) === 'note'), mode, origin, now);
+    const notes = layoutNotes(inputs.filter(isCard), mode, origin, now, flowGap(connectors));
     const placed = [...notes];
     for (const input of others) {
       const kind = elementKind(input);
@@ -311,14 +379,15 @@ export function layoutConstellation(
     }
     return settleOverlaps(placed, new Set(placed.slice(notes.length).map((e) => e.id)));
   }
-  return layoutNotes(inputs, mode, origin, now);
+  return layoutNotes(inputs, mode, origin, now, flowGap(connectors));
 }
 
 function layoutNotes(
   inputs: LayoutNoteInput[],
   mode: LayoutMode,
   origin: { x: number; y: number },
-  now: number
+  now: number,
+  stepGap: number
 ): StickyNote[] {
   if (inputs.length === 0) return [];
 
@@ -329,9 +398,7 @@ function layoutNotes(
     const rowHeights: number[] = [];
 
     const dims = inputs.map((item) => {
-      const { width } = clampNoteDimensions(item.width, item.height);
-      const height = estimateHeight(item.text, width, item.height);
-      return { width, height };
+      return measure(item);
     });
 
     dims.forEach((d, idx) => {
@@ -385,7 +452,7 @@ function layoutNotes(
       for (const item of group.items) {
         const note = makeNote(item, cursorX, cursorY, z++, now, group.defaultColor);
         placed.push(note);
-        cursorX += note.width + NOTE_GAP + 16;
+        cursorX += note.width + stepGap;
         maxRowHeight = Math.max(maxRowHeight, note.height);
       }
       cursorY += maxRowHeight + CLUSTER_GAP * 0.75;
@@ -418,8 +485,7 @@ function layoutNotes(
       for (let k = 0; k < capacity; k++) {
         const item = rest[idx++];
         const angle = (2 * Math.PI * k) / capacity - Math.PI / 2;
-        const { width } = clampNoteDimensions(item.width, item.height);
-        const height = estimateHeight(item.text, width, item.height);
+        const { width, height } = measure(item);
         const x = centerX + Math.cos(angle) * radiusX - width / 2;
         const y = centerY + Math.sin(angle) * radiusY - height / 2;
         placed.push(
@@ -443,9 +509,7 @@ function layoutNotes(
     const rowHeights: number[] = [];
 
     const dims = group.items.map((item) => {
-      const { width } = clampNoteDimensions(item.width, item.height);
-      const height = estimateHeight(item.text, width, item.height);
-      return { width, height };
+      return measure(item);
     });
 
     dims.forEach((d, i) => {

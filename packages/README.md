@@ -71,6 +71,22 @@ Context includes note text, positions, colors, changes and groups inferred from 
 
 `board.subscribe` observes every state change. `board.onCommit` receives an edit and snapshot for persistence. Both return an unsubscribe function. `board.receive(snapshot)` loads authoritative remote state, clears local history and avoids sending the update back.
 
+## Connect elements
+
+```ts
+const arrow = board.createConnector({ from: 'one', to: 'two', route: 'elbow', label: 'Yes' })
+board.updateConnector(arrow.id, { toSide: 'top' })
+board.deleteConnectors([arrow.id])
+```
+
+Seed arrows with `initialConnectors`, using the `id` of each initial note. `state.connectors` is absent on a board without arrows. A connector stores the IDs it joins, never coordinates. To draw arrows outside the React editor, get `connectorPlaces(notes, connectors)`, which spaces out the ones that share a side, and pass each place to `connectorGeometry(from, to, connector, place)`.
+
+Notes with `kind: 'decision'` are drawn as diamonds, and arrows meet them at their points.
+
+## Group elements in a box
+
+A note with `kind: 'box'` is a titled rectangle behind other elements. In `initialNotes`, `replaceBoard` and `mutateNotes`, `around` fits it to the elements with those IDs. Membership is not stored: whatever is completely inside a box moves with it. `boxContents(notes, new Set([boxId]))` lists it. `updateNote` and `batchUpdateNotes` move only the elements you name.
+
 ## Attach an agent
 
 ```ts

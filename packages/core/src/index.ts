@@ -5,6 +5,8 @@ export * from './diff.js';
 export * from './layout.js';
 export * from './snapping.js';
 export * from './mutations.js';
+export * from './connectors.js';
 export * from './board.js';
 export * from './templates.js';
 export * from './walkthrough.js';
+export * from './boxes.js';

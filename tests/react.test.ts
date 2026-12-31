@@ -50,6 +50,57 @@ describe('React embed', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('draws arrows by clicking two notes, then changes, reverses and deletes them', () => {
+    const board = createBoard({ initialNotes: [{ id: 'a', text: 'A', x: 0, y: 0 }, { id: 'b', text: 'B', x: 400, y: 300 }] });
+    act(() => root.render(h(Whiteboard, { board })));
+    const toolbar = host.querySelectorAll('footer')[1];
+    const button = (label: string) => toolbar.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const pointer = (type: string, target: EventTarget) => target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: 5, clientY: 5,
+    }));
+    const click = (id: string) => act(() => {
+      pointer('pointerdown', host.querySelector(`[data-note-id="${id}"]`)!);
+      pointer('pointerup', window);
+    });
+    act(() => button('Draw an arrow').click());
+    expect(host.querySelector('[role="status"]')!.textContent).toContain('starts');
+    click('a');
+    expect(host.querySelector('[role="status"]')!.textContent).toContain('points to');
+    click('b');
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    const arrow = () => board.getState().connectors![0];
+    expect(arrow()).toMatchObject({ from: 'a', to: 'b', route: 'straight' });
+    const path = () => host.querySelector('[data-connector-id] .connector-line')!.getAttribute('d')!;
+    const straight = path();
+    act(() => button('Arrow with right-angled turns').click());
+    expect(arrow().route).toBe('elbow');
+    expect(path()).toContain('Q');
+    expect(path()).not.toBe(straight);
+
+    // The arrow follows a moved note without being edited itself.
+    const saved = arrow();
+    const before = path();
+    act(() => board.updateNote('b', { x: 700 }));
+    expect(path()).not.toBe(before);
+    expect(arrow()).toEqual(saved);
+
+    act(() => button('Reverse arrow').click());
+    expect(arrow()).toMatchObject({ from: 'b', to: 'a' });
+    act(() => button('Label arrow').click());
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Arrow label"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Yes');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(arrow().label).toBe('Yes');
+    expect(host.querySelector('[data-connector-label]')!.textContent).toBe('Yes');
+    act(() => button('Delete arrow').click());
+    expect(board.getState().connectors).toBeUndefined();
+    act(() => board.undo());
+    expect(arrow().label).toBe('Yes');
+  });
+
   it('keeps Undo available while editing and with a selection on mobile', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(375);
     const board = createBoard();
