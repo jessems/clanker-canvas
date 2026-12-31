@@ -117,7 +117,8 @@ export const NoteTextEditor: React.FC<NoteTextEditorProps> = ({
       }}
       onPaste={(e) => {
         e.preventDefault();
-        const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+        // Every inserted newline starts a paragraph, so a blank line must not add an empty one.
+        const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n{2,}/g, '\n');
         document.execCommand('insertText', false, plain);
       }}
       onKeyDown={(e) => {

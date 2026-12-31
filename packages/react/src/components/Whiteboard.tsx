@@ -37,6 +37,7 @@ import {
   snapMove, snapResize, type Guide, type Rect, type SpacingGuide,
 } from '@clanker-canvas/core';
 import { useBoardState, useWhiteboard } from '../hooks.js';
+import { readElements, writeElements, type CopiedElements } from '../clipboard.js';
 import { NOTE_PALETTE } from '../palette.js';
 import { MobileHistory } from './MobileHistory.js';
 import { MobileNoteEditor } from './MobileNoteEditor.js';
@@ -788,37 +789,99 @@ function Editor({
     setSelectedConnectorId(null);
   }, [deleteConnectors]);
 
-  const duplicateSelected = useCallback(() => {
+  /** The selected elements, whatever is in selected boxes, and the arrows between them. */
+  const selectedElements = useCallback(() => {
     const ids = selectedIdsRef.current;
-    if (ids.size === 0) return;
     const inside = new Set(boxContents(notesRef.current, ids).map((n) => n.id));
     const targets = notesRef.current.filter((n) => ids.has(n.id) || inside.has(n.id));
-    if (targets.length === 0) return;
+    const copied = new Set(targets.map((n) => n.id));
+    const between = (editor.getState().connectors ?? []).filter((c) => copied.has(c.from) && copied.has(c.to));
+    return { notes: targets, connectors: between };
+  }, [editor]);
+
+  /** Add copies of these elements and their arrows, moved by an offset, as one undo step. */
+  const insertCopies = useCallback((
+    { notes: originals, connectors: arrows }: { notes: StickyNote[]; connectors: Connector[] }, dx: number, dy: number,
+  ) => {
+    if (originals.length === 0) return;
     const now = Date.now();
     let z = nextZIndex();
-    const newIds: string[] = [];
     const copies = new Map<string, string>();
-    for (const orig of targets) {
-      const dup: StickyNote = {
-        ...orig,
-        id: generateNoteId(),
-        x: orig.x + 28,
-        y: orig.y + 28,
-        zIndex: z++,
-        createdAt: now,
-        updatedAt: now,
-      };
-      createNote(dup);
-      newIds.push(dup.id);
-      copies.set(orig.id, dup.id);
+    for (const orig of originals) {
+      const id = generateNoteId();
+      createNote(
+        { ...orig, id, x: orig.x + dx, y: orig.y + dy, zIndex: z++, createdAt: now, updatedAt: now },
+        { recordHistory: copies.size === 0 },
+      );
+      copies.set(orig.id, id);
     }
-    // Arrows between copied elements are copied too, as part of the same step.
-    for (const { id: _id, from, to, ...rest } of editor.getState().connectors ?? []) {
+    for (const { id: _id, from, to, ...rest } of arrows) {
       const [a, b] = [copies.get(from), copies.get(to)];
       if (a && b) createConnector({ ...rest, from: a, to: b }, { recordHistory: false });
     }
-    setSelectedIds(new Set(newIds));
-  }, [createConnector, createNote, editor, nextZIndex]);
+    setSelectedIds(new Set(copies.values()));
+  }, [createConnector, createNote, nextZIndex]);
+
+  const duplicateSelected = useCallback(() => insertCopies(selectedElements(), 28, 28), [insertCopies, selectedElements]);
+
+  /** Paste where the originals are, stepping clear of them, or in the middle of the view if that is elsewhere. */
+  const pasteElements = useCallback((copied: CopiedElements) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    const cam = cameraRef.current;
+    const view = {
+      x: -cam.x / cam.zoom, y: -cam.y / cam.zoom,
+      width: (rect?.width || 900) / cam.zoom, height: (rect?.height || 600) / cam.zoom,
+    };
+    const x = Math.min(...copied.notes.map((n) => n.x));
+    const y = Math.min(...copied.notes.map((n) => n.y));
+    const right = Math.max(...copied.notes.map((n) => n.x + n.width));
+    const bottom = Math.max(...copied.notes.map((n) => n.y + n.height));
+    const inView = x < view.x + view.width && right > view.x && y < view.y + view.height && bottom > view.y;
+    let dx = 0;
+    let dy = 0;
+    if (copied.boardId !== editor.getState().id || !inView) {
+      dx = Math.round(view.x + view.width / 2 - (x + right) / 2);
+      dy = Math.round(view.y + view.height / 2 - (y + bottom) / 2);
+    }
+    const [first] = copied.notes;
+    while (notesRef.current.some((n) => n.x === first.x + dx && n.y === first.y + dy)) {
+      dx += 28;
+      dy += 28;
+    }
+    insertCopies(copied, dx, dy);
+  }, [editor, insertCopies]);
+
+  // Copy and paste. Browsers send these events to the page when no text is selected, not to the
+  // focused board, so listen there and step aside when the user is in a field or outside the board.
+  useEffect(() => {
+    const isForBoard = (e: ClipboardEvent) => {
+      const active = document.activeElement;
+      if (e.defaultPrevented || !e.clipboardData || hideToolbar) return false;
+      if (active instanceof HTMLElement && (active.isContentEditable || active.matches('input, textarea, select'))) return false;
+      return !active || active === document.body || rootRef.current!.contains(active);
+    };
+    const onCopy = (e: ClipboardEvent) => {
+      if (!isForBoard(e) || window.getSelection()?.toString()) return;
+      const selected = selectedElements();
+      if (!selected.notes.length) return;
+      e.preventDefault();
+      writeElements(e.clipboardData!, { boardId: editor.getState().id, ...selected });
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (!isForBoard(e)) return;
+      const copied = readElements(e.clipboardData!);
+      if (!copied) return;
+      e.preventDefault();
+      pasteElements(copied);
+      rootRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('paste', onPaste);
+    return () => {
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('paste', onPaste);
+    };
+  }, [editor, hideToolbar, pasteElements, selectedElements]);
 
   // Global multi-touch tracking for smooth 2-finger pinch-to-zoom + pan anywhere on canvas
   useEffect(() => {

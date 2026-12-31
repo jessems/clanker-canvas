@@ -156,8 +156,8 @@ export function createBoard(options: BoardOptions = {}) {
     setTitle(title: string, options?: EditOptions) {
       change({ title, notes: state.notes }, { type: 'board:set_title', title }, options);
     },
-    createNote(note: StickyNote) {
-      change({ title: state.title, notes: [...state.notes, note] }, { type: 'note:create', note });
+    createNote(note: StickyNote, options?: EditOptions) {
+      change({ title: state.title, notes: [...state.notes, note] }, { type: 'note:create', note }, options);
     },
     updateNote(id: string, patch: NotePatch, options?: EditOptions) {
       patchNotes([{ id, patch }], { type: 'note:update', id, patch }, options);

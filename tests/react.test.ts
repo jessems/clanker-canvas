@@ -101,6 +101,64 @@ describe('React embed', () => {
     expect(arrow().label).toBe('Yes');
   });
 
+  it('copies and pastes elements with their arrows, and leaves text fields alone', () => {
+    const board = createBoard({
+      initialNotes: [
+        { id: 'a', text: '**Pay** by card & more', x: 0, y: 0 },
+        { id: 'b', kind: 'text', text: 'See [docs](https://example.com)', x: 0, y: 300 },
+      ],
+      initialConnectors: [{ from: 'a', to: 'b', label: 'then' }],
+    });
+    act(() => root.render(h(Whiteboard, { board })));
+    const region = host.querySelector<HTMLElement>('[role="region"]')!;
+    const clipboard = new Map<string, string>();
+    const clipboardData = {
+      setData: (type: string, value: string) => { clipboard.set(type, value); },
+      getData: (type: string) => clipboard.get(type) ?? '',
+    };
+    const fire = (type: 'copy' | 'paste', target: EventTarget = document.body) => {
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData });
+      act(() => { target.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+
+    // Nothing selected, nothing copied.
+    act(() => region.focus());
+    expect(fire('copy')).toBe(false);
+    expect(fire('paste')).toBe(false);
+
+    act(() => { region.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true })); });
+    expect(fire('copy')).toBe(true);
+    expect(clipboard.get('text/plain')).toBe('Pay by card & more\n\nSee [docs](https://example.com)');
+    expect(clipboard.get('text/html')).toContain('<strong>Pay</strong> by card &amp; more');
+
+    expect(fire('paste')).toBe(true);
+    expect(fire('paste')).toBe(true);
+    const { notes, connectors } = board.getState();
+    expect(notes.map((n) => [n.kind, n.x, n.y])).toEqual([
+      [undefined, 0, 0], ['text', 0, 300],
+      [undefined, 28, 28], ['text', 28, 328],
+      [undefined, 56, 56], ['text', 56, 356],
+    ]);
+    expect(new Set(notes.map((n) => n.id)).size).toBe(6);
+    expect(connectors).toHaveLength(3);
+    expect(connectors![2]).toMatchObject({ from: notes[4].id, to: notes[5].id, label: 'then' });
+    // Each paste is one undo step.
+    act(() => board.undo());
+    expect(board.getState().notes).toHaveLength(4);
+
+    const field = document.createElement('input');
+    host.appendChild(field);
+    field.focus();
+    expect(fire('paste', field)).toBe(false);
+    field.remove();
+
+    act(() => region.focus());
+    clipboard.set('application/x-clanker-canvas', '{"notes":[{"id":"x","text":5}]}');
+    expect(fire('paste')).toBe(false);
+    expect(board.getState().notes).toHaveLength(4);
+  });
+
   it('keeps Undo available while editing and with a selection on mobile', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(375);
     const board = createBoard();
