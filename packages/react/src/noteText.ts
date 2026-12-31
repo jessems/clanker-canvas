@@ -3,8 +3,10 @@
  *  - paragraphs are separated by a blank line ("\n\n")
  *  - a single "\n" is a soft line break inside a paragraph
  *  - **bold** and *italic* are the only inline styles; a literal asterisk is "\*"
+ *  - [label](https://…) is a link. Notes show it as one; the editor shows the source.
  * Emphasis is resolved per line.
  */
+import { linkAt } from '@clanker-canvas/core';
 
 export function splitParagraphs(text: string): string[][] {
   return text.split('\n\n').map((p) => p.split('\n'));
@@ -26,11 +28,11 @@ interface DelimRun {
   opens: string[]; // tags emitted after leftover asterisks
   closes: string[]; // tags emitted before leftover asterisks
 }
-type Token = { kind: 'text'; value: string } | DelimRun;
+type Token = { kind: 'text'; value: string } | { kind: 'html'; value: string } | DelimRun;
 
 const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c);
 
-export function lineToHtml(line: string): string {
+export function lineToHtml(line: string, links = false): string {
   const tokens: Token[] = [];
   let buf = '';
   const pushText = () => {
@@ -43,6 +45,18 @@ export function lineToHtml(line: string): string {
     if (c === '\\' && line[i + 1] === '*') {
       buf += '*';
       i += 2;
+      continue;
+    }
+    const link = links && c === '[' ? linkAt(line, i) : null;
+    if (link) {
+      pushText();
+      // The label can hold emphasis. It has no brackets, so it can't hold another link.
+      const href = link.url.replace(/&/g, '&amp;');
+      tokens.push({
+        kind: 'html',
+        value: `<a class="note-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer" draggable="false">${lineToHtml(link.label)}</a>`,
+      });
+      i += link.source.length;
       continue;
     }
     if (c === '*') {
@@ -102,17 +116,19 @@ export function lineToHtml(line: string): string {
     .map((t) =>
       t.kind === 'text'
         ? escapeHtml(t.value)
+        : t.kind === 'html'
+        ? t.value
         : t.closes.join('') + '*'.repeat(t.count) + t.opens.join('')
     )
     .join('');
 }
 
 /** Build editor/view HTML: one <p> per paragraph, <br> for soft breaks. */
-export function textToHtml(text: string): string {
+export function textToHtml(text: string, links = false): string {
   if (!text) return '';
   return splitParagraphs(text)
     .map((lines) => {
-      const inner = lines.map(lineToHtml).join('<br>');
+      const inner = lines.map((line) => lineToHtml(line, links)).join('<br>');
       // An empty or break-terminated paragraph needs a phantom <br> to keep its height.
       const needsPhantom = inner === '' || inner.endsWith('<br>');
       return `<p>${inner}${needsPhantom ? '<br>' : ''}</p>`;

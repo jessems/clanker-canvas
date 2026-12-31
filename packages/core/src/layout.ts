@@ -1,3 +1,4 @@
+import { withoutLinks } from './links.js';
 import {
   clampElementDimensions,
   clampNoteDimensions,
@@ -53,6 +54,7 @@ export function estimateElementHeight(
   width: number,
   explicitHeight?: number
 ): number {
+  text = withoutLinks(text);
   if (kind === 'note') return estimateHeight(text, width, explicitHeight);
   if (kind === 'decision') {
     if (Number.isFinite(explicitHeight)) return clampElementDimensions(kind, width, explicitHeight).height;

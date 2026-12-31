@@ -28,6 +28,8 @@ Group elements in a titled rectangle with `kind: "box"`, such as the phases of a
 
 Use `kind: "decision"` for a question with several ways on, such as "Is the plan ready?". It is a note shaped as a diamond, so keep it to a few words, and label the arrows that leave it. Change an existing note with `update` and `kind`.
 
+Link an element to a web page with `[label](https://…)` in its text. People see the label and click it to open the page. Link a few words, such as the note's title, and leave the rest plain.
+
 Join elements with arrows using `connectors` (or `addConnectors` in `mutate_notes`) when the order branches, loops back or crosses rows, such as a decision with **Yes** and **No** paths or a dependency. An arrow names the IDs of the two elements it joins and follows them when they move, so never draw arrows with text or lines. Use `route: "elbow"` for flowcharts: it runs horizontally and vertically with right-angled turns. Use `straight` for loose relationships. Arrows that share a side space themselves out. Leave the sides on `auto` unless an arrow should leave or arrive somewhere specific, such as `fromSide: "bottom"` and `toSide: "bottom"` for a loop back under a row. Leave about 100 px between elements joined by a labelled arrow. Skip arrows between steps when reading order already makes the sequence clear.
 
 ## Connecting

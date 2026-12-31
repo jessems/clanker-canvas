@@ -1,3 +1,4 @@
+import { withoutLinks } from './links.js';
 import type { SpatialAnalysis, SpatialCluster, StickyNote } from './types.js';
 import { elementKind, isCard } from './types.js';
 import { boxContents, isBox } from './boxes.js';
@@ -47,7 +48,7 @@ function classifyRegion(
 }
 
 function truncate(text: string, maxLen = 40): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = withoutLinks(text).replace(/\s+/g, ' ').trim();
   if (!clean) return '(empty)';
   return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
 }

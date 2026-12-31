@@ -1,3 +1,4 @@
+import { withoutLinks } from './links.js';
 import type {
   BoardBaseline,
   BoardDiff,
@@ -36,7 +37,7 @@ function describe(n: { kind?: string; text: string; color?: string }, maxLen = 4
 }
 
 function truncate(text: string, maxLen = 48): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = withoutLinks(text).replace(/\s+/g, ' ').trim();
   if (!clean) return '(empty)';
   return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
 }

@@ -55,6 +55,16 @@
 .note-text i {
   font-style: italic;
 }
+.note-link {
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.note-link:hover {
+  text-decoration-thickness: 2px;
+}
 .note-text p + p {
   margin-top: 0.35em;
 }
