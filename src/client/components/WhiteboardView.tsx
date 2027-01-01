@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Moon, Play, Send, Sun } from 'lucide-react';
+import { Check, Copy, MessageSquare, Moon, Play, Send, Sun } from 'lucide-react';
 import {
   Whiteboard, WalkthroughOverlay, useBoardState, useWalkthroughPlayer, useWhiteboard,
 } from '@clanker-canvas/react';
@@ -13,6 +13,7 @@ interface WhiteboardViewProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onGoHome: () => void;
+  onFeedback: () => void;
 }
 
 export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
@@ -21,6 +22,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   darkMode,
   onToggleDarkMode,
   onGoHome,
+  onFeedback,
 }) => {
   const editor = useWhiteboard({ id: boardId });
   const state = useBoardState(editor);
@@ -173,6 +175,17 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
             className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] sm:h-8 sm:w-8 dark:hover:bg-white/10"
           >
             {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onFeedback}
+            title="Send feedback"
+            aria-label="Send feedback"
+            className="flex h-9 w-9 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] sm:h-8 sm:w-auto sm:px-2.5 dark:hover:bg-white/10"
+          >
+            <MessageSquare className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+            <span className="hidden md:inline">Feedback</span>
           </button>
 
           <div className="mx-0.5 h-5 w-px bg-[var(--surface-border)]" />

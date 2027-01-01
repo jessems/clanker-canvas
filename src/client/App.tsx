@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isValidBoardSlug } from '@clanker-canvas/core';
+import { FeedbackDialog } from './components/FeedbackDialog.js';
 import { LandingPage } from './components/LandingPage.js';
 import { WhiteboardView } from './components/WhiteboardView.js';
 
@@ -66,24 +67,30 @@ export const App: React.FC = () => {
     setDarkMode((d) => !d);
   }, []);
 
-  if (boardId) {
-    return (
-      <WhiteboardView
-        key={boardId}
-        boardId={boardId}
-        startWalkthrough={startWalkthrough}
-        darkMode={darkMode}
-        onToggleDarkMode={toggleDarkMode}
-        onGoHome={navigateHome}
-      />
-    );
-  }
+  const feedback = useRef<HTMLDialogElement>(null);
+  const openFeedback = useCallback(() => feedback.current?.showModal(), []);
 
   return (
-    <LandingPage
-      darkMode={darkMode}
-      onToggleDarkMode={toggleDarkMode}
-      onOpenBoard={navigateToBoard}
-    />
+    <>
+      {boardId ? (
+        <WhiteboardView
+          key={boardId}
+          boardId={boardId}
+          startWalkthrough={startWalkthrough}
+          darkMode={darkMode}
+          onToggleDarkMode={toggleDarkMode}
+          onGoHome={navigateHome}
+          onFeedback={openFeedback}
+        />
+      ) : (
+        <LandingPage
+          darkMode={darkMode}
+          onToggleDarkMode={toggleDarkMode}
+          onOpenBoard={navigateToBoard}
+          onFeedback={openFeedback}
+        />
+      )}
+      <FeedbackDialog ref={feedback} />
+    </>
   );
 };

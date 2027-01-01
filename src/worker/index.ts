@@ -1,6 +1,7 @@
 import { findTemplate, generateBoardSlug, isValidBoardSlug } from '@clanker-canvas/core';
 import { BoardDO } from './board-do.js';
 import { buildBoardUrl, getPublicOrigin, isAuthorizedMcpRequest, type Env } from './env.js';
+import { handleFeedback } from './feedback.js';
 import { handleMcpRequest } from './mcp.js';
 import { sharePage } from './social.js';
 
@@ -62,6 +63,8 @@ export default {
         'Content-Type': 'application/json', 'Cache-Control': 'no-store',
       } });
     }
+
+    if (pathname === '/api/feedback') return handleFeedback(request, env);
 
     // Remote MCP endpoint
     if (pathname === '/mcp' || pathname === '/mcp/') {

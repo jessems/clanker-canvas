@@ -2,3 +2,4 @@ export { Whiteboard, cameraForBounds, type WhiteboardProps, type CameraFocus, ty
 export { useWalkthroughPlayer, WalkthroughOverlay, type WalkthroughPlayer } from './components/WalkthroughPlayer.js';
 export { useWhiteboard, useBoardState } from './hooks.js';
 export { NOTE_PALETTE } from './palette.js';
+export { screenshotPage } from './export/screenshotPage.js';

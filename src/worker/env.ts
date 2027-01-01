@@ -6,6 +6,12 @@ export interface Env {
   MCP_AUTH_TOKEN?: string;
   PUBLIC_URL?: string;
   SHOWCASE_BOARD_ID?: string;
+  EMAIL?: SendEmail;
+  /** Where feedback goes: an address verified in the Cloudflare account. */
+  FEEDBACK_TO?: string;
+  /** An address on a domain set up for Cloudflare Email Sending. */
+  FEEDBACK_FROM?: string;
+  FEEDBACK_LIMIT?: RateLimit;
 }
 
 export function getPublicOrigin(request: Request, env: Env): string {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Clock, Copy, LayoutTemplate, Moon, Plus, Sun, Terminal, X } from 'lucide-react';
+import { Check, Clock, Copy, LayoutTemplate, MessageSquare, Moon, Plus, Sun, Terminal, X } from 'lucide-react';
 import { BOARD_TEMPLATES, elementKind, type BoardTemplate } from '@clanker-canvas/core';
 import { NOTE_PALETTE } from '@clanker-canvas/react';
 import { Features } from './Features.js';
@@ -10,6 +10,7 @@ interface LandingPageProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onOpenBoard: (boardId: string) => void;
+  onFeedback: () => void;
 }
 
 type ClientTab = 'claude' | 'cursor' | 'json';
@@ -41,6 +42,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   darkMode,
   onToggleDarkMode,
   onOpenBoard,
+  onFeedback,
 }) => {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const [panel, setPanel] = useState<'recent' | 'connect' | 'templates'>('connect');
@@ -135,6 +137,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {recentBoards.length > 0 && <button onClick={() => open('recent')} aria-label="Recent boards"><Clock/><span>Recent</span></button>}
           <button onClick={() => open('templates')} aria-label="Templates"><LayoutTemplate/><span>Templates</span></button>
           <button onClick={() => open('connect')} aria-label="Connect your AI"><Terminal/><span>Connect AI</span></button>
+          <button onClick={onFeedback} aria-label="Send feedback"><MessageSquare/><span>Feedback</span></button>
           <button onClick={onToggleDarkMode} aria-label="Toggle dark mode">{darkMode ? <Sun/> : <Moon/>}</button>
           <button className="new-board" disabled={creating} onClick={() => handleCreateBoard()}>
             <Plus/>{creating ? 'Creating…' : 'New board'}

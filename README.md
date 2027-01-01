@@ -73,7 +73,7 @@ Press the download button to copy the board as an image or save it as a PNG or P
   - React + Vite + Tailwind SPA via **Workers Static Assets** (`dist/client`)
   - Remote **Streamable HTTP MCP** server at `/mcp` (`@modelcontextprotocol/sdk`)
   - Live WebSocket sync at `/ws/:boardId`
-  - REST helpers at `/api/boards` and `/api/health`
+  - REST helpers at `/api/boards`, `/api/feedback` and `/api/health`
 - **SQLite-backed Durable Object** (`src/worker/board-do.ts`):
   - One `BoardDO` per board slug persisting notes, title, revision, diff baseline, and durable handoff submissions indefinitely in SQLite (`src/worker/board-store.ts`)
   - WebSocket Hibernation API for real-time agent-to-browser updates without page reloads
@@ -114,7 +114,7 @@ Open [localhost:8787](http://localhost:8787) and connect your agent to `http://l
 
 ## Deploy your own instance
 
-The checked-in `wrangler.jsonc` describes the hosted Clanker Canvas instance. Before deploying a fork, choose a unique Worker `name`, remove the `routes` array and remove `vars.PUBLIC_URL` to use your own `workers.dev` address. For a custom domain, configure your own routes and set `PUBLIC_URL` to your origin.
+The checked-in `wrangler.jsonc` describes the hosted Clanker Canvas instance. Before deploying a fork, choose a unique Worker `name`, remove the `routes` and `send_email` arrays, and remove `vars.PUBLIC_URL` and `vars.FEEDBACK_FROM` to use your own `workers.dev` address. For a custom domain, configure your own routes and set `PUBLIC_URL` to your origin.
 
 ```sh
 npx wrangler login
@@ -122,6 +122,17 @@ npm run deploy
 ```
 
 To require a bearer token on `/mcp`, set it with `npx wrangler secret put MCP_AUTH_TOKEN`. The REST endpoints and WebSocket connections still use board links for access. The app stores hosted notes in Cloudflare Durable Objects until they are deleted.
+
+### Feedback
+
+The **Feedback** button emails you through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/), which is free for addresses you verified in your account. Until it is set up, the form tells people so.
+
+1. Run `npx wrangler email sending enable <your domain>`.
+2. Add your address with `npx wrangler email routing addresses create <address>` and click the link Cloudflare sends you.
+3. Put a sender on your domain in `vars.FEEDBACK_FROM` and in `send_email` in `wrangler.jsonc`.
+4. Store your address with `npx wrangler secret put FEEDBACK_TO`.
+
+Replying to the email answers the person, if they left their address. The email never includes the board link, because it grants edit access.
 
 ## Contribute
 

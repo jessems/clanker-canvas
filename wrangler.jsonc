@@ -21,6 +21,13 @@
       }
     ]
   },
+  // Feedback emails per visitor.
+  "ratelimits": [
+    { "name": "FEEDBACK_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["feedback@clankercanvas.com"] }
+  ],
   "migrations": [
     {
       "tag": "v1",
@@ -38,7 +45,8 @@
   "vars": {
     // Links returned to agents (create_board, get_board, ...) always use the canonical domain,
     // even when the agent's MCP config still points at the old workers.dev URL.
-    "PUBLIC_URL": "https://clankercanvas.com"
+    "PUBLIC_URL": "https://clankercanvas.com",
+    "FEEDBACK_FROM": "feedback@clankercanvas.com"
   },
   "observability": {
     "enabled": true

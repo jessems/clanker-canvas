@@ -70,6 +70,20 @@
   box-shadow:0 25px 90px #17120c40;
 }
 .home-dialog::backdrop { background:#16112e60; backdrop-filter:blur(6px); }
+.feedback-dialog { width:min(94vw,440px); }
+.feedback-dialog form { display:flex; flex-direction:column; gap:14px; padding:20px; }
+.feedback-dialog label { display:block; font-size:13px; font-weight:600; }
+.feedback-dialog textarea, .feedback-dialog input {
+  display:block; width:100%; margin-top:6px; padding:10px 12px; font-size:16px; font-weight:400;
+  background:transparent; border:1px solid var(--surface-border); border-radius:12px;
+}
+.feedback-dialog textarea { min-height:112px; resize:vertical; }
+.feedback-dialog button { cursor:pointer; }
+.feedback-dialog .action { display:flex; align-items:center; justify-content:center; gap:8px; height:44px; border:1px solid var(--surface-border); border-radius:12px; font-size:14px; font-weight:600; }
+.feedback-dialog .action:hover { background:var(--surface-border); }
+.feedback-dialog .action:disabled { opacity:.55; cursor:default; }
+.feedback-dialog .primary { background:var(--ink-primary); color:var(--canvas-bg); }
+.feedback-dialog .primary:hover { background:#6542d5; color:white; }
 @media(max-width:640px) {
   .home-nav { inset-inline:8px; gap:4px; }
   .brand { font-size:15px; gap:4px; }

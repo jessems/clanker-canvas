@@ -1,16 +1,13 @@
 import type { BoardState } from '@clanker-canvas/core';
 import { exportBounds, exportScale } from './bounds.js';
+import { canvasBlob, drawMarkup, releaseCanvas } from './drawMarkup.js';
 import { imagePdf } from './pdf.js';
-import { pageStyles } from './styles.js';
 
 export const EXPORT_FORMATS = ['png', 'pdf'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 const MAX_PIXELS = { touch: 16_000_000, mouse: 64_000_000 };
-const EXPORT_CSS = `
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-  [data-editor-only] { visibility: hidden !important; }
-`;
+const EXPORT_CSS = '[data-editor-only] { visibility: hidden !important; }';
 
 export interface ExportSource {
   /** The element that carries the board's theme. */
@@ -52,31 +49,8 @@ async function renderCanvas(source: ExportSource) {
   frame.append(layer);
 
   const scale = exportScale(bounds, matchMedia('(any-pointer: coarse)').matches ? MAX_PIXELS.touch : MAX_PIXELS.mouse);
-  const pixels = { width: Math.round(width * scale), height: Math.round(height * scale) };
-  const style = document.createElement('style');
-  style.textContent = await pageStyles() + EXPORT_CSS;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels.width}" height="${pixels.height}" viewBox="0 0 ${width} ${height}">`
-    + `<foreignObject width="${width}" height="${height}">`
-    + new XMLSerializer().serializeToString(style) + new XMLSerializer().serializeToString(frame)
-    + '</foreignObject></svg>';
-
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  Object.assign(canvas, pixels);
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('This browser could not draw the board.');
-  context.fillStyle = background;
-  context.fillRect(0, 0, pixels.width, pixels.height);
-  context.drawImage(image, 0, 0, pixels.width, pixels.height);
+  const canvas = await drawMarkup(frame, { width, height, scale, background, css: EXPORT_CSS });
   return { canvas, bounds };
-}
-
-function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('This board is too large to export.'))), type, quality);
-  });
 }
 
 const encoders: Record<ExportFormat, (rendered: Awaited<ReturnType<typeof renderCanvas>>) => Promise<Blob>> = {
@@ -92,8 +66,7 @@ export async function renderBoard(source: ExportSource, format: ExportFormat): P
   try {
     return await encoders[format](rendered);
   } finally {
-    // Safari keeps a canvas in memory until it is emptied, and soon refuses new ones.
-    Object.assign(rendered.canvas, { width: 0, height: 0 });
+    releaseCanvas(rendered.canvas);
   }
 }
 
