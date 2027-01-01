@@ -6,6 +6,9 @@ const MAX_BODY_BYTES = MAX_SCREENSHOT_LENGTH + 50_000;
 const reply = (status: number, error?: string) => Response.json(error ? { error } : { ok: true }, { status });
 const line = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
+// Email Service attaches a string as the file's text, without decoding it.
+const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
 /** Returns the feedback, or what the person should fix. */
 export function parseFeedback(body: unknown): FeedbackRequest | string {
   const input = (body && typeof body === 'object' ? body : {}) as Partial<Record<keyof FeedbackRequest, unknown>>;
@@ -37,7 +40,7 @@ export function feedbackEmail(feedback: FeedbackRequest, { to, from, browser }: 
     subject: `Feedback: ${line(message, 70)}`,
     text: `${message}\n\n--\n${details.join('\n')}`,
     ...(screenshot ? {
-      attachments: [{ content: screenshot, type: 'image/jpeg', filename: 'screenshot.jpg', disposition: 'attachment' }],
+      attachments: [{ content: bytes(screenshot), type: 'image/jpeg', filename: 'screenshot.jpg', disposition: 'attachment' }],
     } : {}),
   };
 }

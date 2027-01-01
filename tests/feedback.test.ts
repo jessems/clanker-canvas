@@ -21,7 +21,7 @@ describe('feedback', () => {
       from: { email: 'app@example.com' },
       replyTo: 'ann@example.com',
       subject: 'Feedback: Love it but…',
-      attachments: [{ content: '/9j/AAAA', type: 'image/jpeg' }],
+      attachments: [{ content: new Uint8Array([0xff, 0xd8, 0xff, 0, 0, 0]), type: 'image/jpeg' }],
     });
     expect(send.mock.calls[0][0].text).toMatch(/^Love it\nbut…[^]*a board[^]*390 × 844[^]*TestBrowser/);
   });
