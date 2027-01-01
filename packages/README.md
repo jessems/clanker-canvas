@@ -69,7 +69,7 @@ const { board: snapshot, diff, spatial, guidance, summary } = board.getAgentCont
 
 Context includes note text, positions, colors, changes and groups inferred from proximity. The `guidance` array flags notes over 30 whitespace-separated words, tightly packed groups and moves since the baseline. A group of six or more notes is considered crowded when their combined area exceeds 85% of its bounding box. Overlapping areas count for each note. Use these hints to ask questions before making changes. Reads are local and repeatable. Without a baseline, changes are measured from initialization or the latest `receive`. Keep one baseline per reader and advance it after a successful read.
 
-`board.subscribe` observes every state change. `board.onCommit` receives an edit and snapshot for persistence. Both return an unsubscribe function. `board.receive(snapshot)` loads authoritative remote state, clears local history and avoids sending the update back.
+`board.subscribe` observes every state change. `board.onCommit` receives an edit and snapshot for persistence. Both return an unsubscribe function. `board.receive(snapshot)` loads authoritative remote state, clears local history and avoids sending the update back. For live updates use `board.receiveEdit(snapshot, by)`. An edit `by` an `'agent'` becomes one undo step, and an edit by another `'person'` leaves the local undo history in place.
 
 ## Connect elements
 
@@ -97,6 +97,6 @@ const server = createBoardTools(board)
 await server.connect(new StdioServerTransport())
 ```
 
-Install the SDK in a host that imports its transports. The server exposes `get_board`, `mutate_notes`, `set_board` and `arrange_notes` on one board. Each server tracks its own last read. The first read returns all notes. Later reads return changes unless the caller requests `view: "full"`. Attaching the server grants write access. The host controls which agents can connect.
+Install the SDK in a host that imports its transports. The server exposes `get_board`, `mutate_notes`, `set_board`, `arrange_notes` and `set_walkthrough` on one board. Each server tracks its own last read. The first read returns all notes. Later reads return changes unless the caller requests `view: "full"`. Attaching the server grants write access. The host controls which agents can connect.
 
 For a local file, configure a stdio client to run `node /absolute/path/to/examples/local-mcp.mjs /absolute/path/to/ideas.json` after building the packages. The example reads the file on startup and saves each committed change. Use one writer per file. A browser and a separate Node process need a transport to share live edits. The hosted app demonstrates that setup with `createHostedBoardTools`, WebSockets and Durable Objects.

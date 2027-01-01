@@ -50,7 +50,7 @@ export const DecisionCard: React.FC<StickyNoteCardProps> = ({
     >
       <svg width={w} height={h} className="absolute inset-0 overflow-visible" aria-hidden>
         {(isSelected || isHighlighted) && (
-          <polygon points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`} className="decision-ring" />
+          <polygon data-editor-only points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`} className="decision-ring" />
         )}
         <polygon
           points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`}
@@ -76,7 +76,7 @@ export const DecisionCard: React.FC<StickyNoteCardProps> = ({
           ) : note.text ? (
             <NoteTextView text={note.text} className={`w-full whitespace-pre-wrap break-words ${textClass}`} />
           ) : (
-            <div className={`${textClass} italic opacity-45`}>{isMobile ? 'Tap to edit…' : 'Double-click to write…'}</div>
+            <div data-editor-only className={`${textClass} italic opacity-45`}>{isMobile ? 'Tap to edit…' : 'Double-click to write…'}</div>
           )}
         </div>
       </div>

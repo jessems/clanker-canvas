@@ -19,6 +19,15 @@ export interface NoteMutation {
   deleteConnectorIds?: string[];
 }
 
+export interface EditProblem {
+  action: 'add' | 'update' | 'delete' | 'updateConnector' | 'deleteConnector' | 'arrange';
+  id: string;
+  reason: string;
+}
+
+const NO_ELEMENT = 'No element has this ID. It may have been deleted.';
+const NO_CONNECTOR = 'No arrow has this ID. It may have been deleted with an element it joined.';
+
 /** Patch that turns a sticky note into the other shape, tall enough for its text. */
 export function changeShape(note: StickyNote, kind: CardKind | undefined): NotePatch {
   if (!kind || !isCard(note) || elementKind(note) === kind) return {};
@@ -31,12 +40,19 @@ export interface Arrangement {
 }
 
 /** Deleting an element also deletes the arrows attached to it. */
-function mutateConnectors(connectors: readonly Connector[], notes: StickyNote[], params: NoteMutation): Connector[] {
+function mutateConnectors(connectors: readonly Connector[], notes: StickyNote[], params: NoteMutation, problems: EditProblem[]): Connector[] {
+  const existing = new Set(connectors.map((c) => c.id));
+  for (const id of params.deleteConnectorIds ?? []) {
+    if (!existing.has(id)) problems.push({ action: 'deleteConnector', id, reason: NO_CONNECTOR });
+  }
   const removed = new Set(params.deleteConnectorIds);
   const next = new Map(normalizeConnectors(connectors, notes).filter((c) => !removed.has(c.id)).map((c) => [c.id, c]));
   for (const { id, ...patch } of params.updateConnectors ?? []) {
     const current = next.get(id);
-    if (!current) continue;
+    if (!current) {
+      problems.push({ action: 'updateConnector', id, reason: NO_CONNECTOR });
+      continue;
+    }
     const updated = patchConnector(current, patch);
     assertConnectable(updated, notes);
     next.set(id, updated);
@@ -56,11 +72,14 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation, conn
   let maxZ = notes.reduce((m, n) => Math.max(m, n.zIndex), 0);
   const now = Date.now();
 
+  const problems: EditProblem[] = [];
   const deletedIds: string[] = [];
   if (params.deleteIds?.length) {
     for (const id of params.deleteIds) {
       if (notesMap.delete(id)) {
         deletedIds.push(id);
+      } else {
+        problems.push({ action: 'delete', id, reason: NO_ELEMENT });
       }
     }
   }
@@ -87,7 +106,13 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation, conn
   if (params.update?.length) {
     for (const upd of params.update) {
       const previous = notesMap.get(upd.id);
-      if (!previous) continue;
+      if (!previous) {
+        problems.push({ action: 'update', id: upd.id, reason: NO_ELEMENT });
+        continue;
+      }
+      if (upd.kind && !isCard(previous)) {
+        problems.push({ action: 'update', id: upd.id, reason: `A ${elementKind(previous)} can't become a ${upd.kind}. Delete it and add a new element.` });
+      }
       const existing = { ...previous, ...changeShape(previous, upd.kind) };
       if (elementKind(existing) === 'note') delete existing.kind;
       const dims = clampElementDimensions(
@@ -111,11 +136,16 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation, conn
 
   const addedIds: string[] = [];
   const newBoxes: Array<{ id: string; item: NonNullable<NoteMutation['add']>[number] }> = [];
-  const takeId = (item: LayoutNoteInput) => {
+  const takeId = (item: NonNullable<NoteMutation['add']>[number]) => {
     const id = item.id?.trim() || generateNoteId();
     if (notesMap.has(id) || newBoxes.some((b) => b.id === id)) throw new Error(`Duplicate note ID: ${id}`);
     addedIds.push(id);
     return id;
+  };
+  const checkNeighbour = (id: string, nearNoteId?: string) => {
+    if (nearNoteId && !notesMap.has(nearNoteId)) {
+      problems.push({ action: 'add', id, reason: `Added in open space, because nearNoteId "${nearNoteId}" does not exist.` });
+    }
   };
   // A box around the neighbour is no obstacle: the new element can go inside it too.
   const beside = (nearId: string | undefined, elements: StickyNote[]) => {
@@ -161,6 +191,7 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation, conn
       }
 
       const id = takeId(item);
+      checkNeighbour(id, item.nearNoteId);
       const note: StickyNote = {
         id,
         ...(kind === 'note' ? {} : { kind }),
@@ -183,12 +214,13 @@ export function mutateBoardNotes(notes: StickyNote[], params: NoteMutation, conn
   const before = Array.from(notesMap.values());
   const nextNotes = settleOverlaps(before, new Set(addedIds));
   for (const { id, item } of newBoxes) {
+    if (!item.around?.length) checkNeighbour(id, item.nearNoteId);
     const { anchor, others } = item.around?.length ? { anchor: undefined, others: nextNotes } : beside(item.nearNoteId, nextNotes);
     const box = placeBox({ ...item, id }, others, anchor);
     nextNotes.push({ ...(item.around?.length ? box : followContents(box, before, nextNotes)), zIndex: ++maxZ });
   }
   nextNotes.sort((a, b) => a.zIndex - b.zIndex);
-  return { notes: nextNotes, connectors: mutateConnectors(connectors, nextNotes, params), addedIds, updatedIds, deletedIds };
+  return { notes: nextNotes, connectors: mutateConnectors(connectors, nextNotes, params, problems), addedIds, updatedIds, deletedIds, problems };
 }
 
 export function arrangeBoardNotes(

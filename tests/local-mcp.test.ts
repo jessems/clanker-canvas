@@ -20,6 +20,8 @@ async function connect(board = createBoard({ initialNotes: [{ id: 'one', text: '
   return { board, client, call };
 }
 
+const details = (text: string) => JSON.parse(/(?:Structured|Changes) JSON:\n(.*)/.exec(text)![1]);
+
 describe('local board MCP tools', () => {
   it('exposes only board-scoped tools without boardId', async () => {
     const { client } = await connect();
@@ -55,17 +57,14 @@ describe('local board MCP tools', () => {
   });
 
   it('advises on incoming moves once, without treating its own edits as requests', async () => {
-    const { client, board, call } = await connect();
+    const { board, call } = await connect();
     await call('get_board');
     board.updateNote('one', { x: 400 });
-    const change = await client.callTool({ name: 'get_board', arguments: {} });
-    expect(change.structuredContent?.guidance).toEqual([expect.stringContaining('Preserve positions')]);
-    expect(await call('get_board')).toBe('No changes since your last read.');
-    const write = await client.callTool({
-      name: 'mutate_notes', arguments: { update: [{ id: 'one', x: 800, text: 'Long '.repeat(31) }] },
-    });
-    expect(write.structuredContent?.guidance).toEqual([expect.stringContaining('30 words')]);
-    expect(await call('get_board')).toBe('No changes since your last read.');
+    expect(details(await call('get_board')).guidance).toEqual([expect.stringContaining('Preserve positions')]);
+    expect(await call('get_board')).toMatch(/^No changes on .* since your last read/);
+    const write = await call('mutate_notes', { update: [{ id: 'one', x: 800, text: 'Long '.repeat(31) }] });
+    expect(details(write).guidance).toEqual([expect.stringContaining('30 words')]);
+    expect(await call('get_board')).toMatch(/^No changes on .* since your last read/);
     expect(await call('get_board', { view: 'full' })).toContain('30 words');
   });
 
@@ -138,5 +137,48 @@ describe('local board MCP tools', () => {
     const full = await call('get_board', { view: 'full' });
     expect(full).toContain('Xray');
     expect(full).not.toContain('First');
+  });
+
+  it('reports only what an edit changed, with the parts that failed', async () => {
+    const { board, call } = await connect(createBoard({
+      layout: 'grid', initialNotes: Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, text: `Idea ${i}` })),
+    }));
+    await call('get_board');
+    const text = await call('mutate_notes', {
+      update: [{ id: 'n5', color: 'sky' }, { id: 'gone', text: 'x' }], deleteIds: ['also-gone'],
+    });
+    expect(text.length).toBeLessThan(1500);
+    expect(details(text)).toMatchObject({
+      applied: { added: [], updated: [{ id: 'n5', color: 'sky' }], deleted: [] },
+      problems: [{ action: 'delete', id: 'also-gone' }, { action: 'update', id: 'gone' }],
+    });
+    expect(board.getState().notes.find((n) => n.id === 'n5')!.color).toBe('sky');
+    expect(await call('mutate_notes', { update: [{ id: 'gone', text: 'x' }] })).toMatch(/^Nothing on the board changed/);
+  });
+
+  it('passes on unread changes with the next edit, and refuses to replace a board over them', async () => {
+    const { board, client, call } = await connect();
+    await call('get_board');
+    board.updateNote('one', { text: 'Edited by a person' });
+    const reset = { name: 'set_board', arguments: { notes: [{ text: 'Fresh start' }] } };
+    const refused = await client.callTool(reset);
+    expect(refused.isError).toBe(true);
+    expect(board.getState().notes[0].text).toBe('Edited by a person');
+
+    const edited = await call('mutate_notes', { add: [{ text: 'Another' }] });
+    expect(details(edited).userChanges.updated[0].changes.text.to).toBe('Edited by a person');
+    expect(await call('get_board')).toContain('No changes');
+
+    expect((await client.callTool(reset)).isError).toBeFalsy();
+    expect(board.getState().notes.map((n) => n.text)).toEqual(['Fresh start']);
+  });
+
+  it('lets a person undo an agent edit in one step', async () => {
+    const { board, call } = await connect();
+    const before = board.getState().notes;
+    await call('get_board');
+    await call('mutate_notes', { add: [{ text: 'A' }, { text: 'B' }], deleteIds: ['one'] });
+    board.undo();
+    expect(board.getState().notes).toEqual(before);
   });
 });

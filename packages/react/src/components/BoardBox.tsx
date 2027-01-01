@@ -64,7 +64,7 @@ export const BoardBox: React.FC<StickyNoteCardProps> = ({
         ) : note.text ? (
           <NoteTextView text={note.text} className={`w-full whitespace-pre-wrap break-words ${titleClass}`} />
         ) : (
-          <div className={`${titleClass} italic transition-opacity ${isSelected ? 'opacity-45' : 'opacity-0 group-hover:opacity-45'}`}>
+          <div data-editor-only className={`${titleClass} italic transition-opacity ${isSelected ? 'opacity-45' : 'opacity-0 group-hover:opacity-45'}`}>
             {isMobile ? 'Tap to name' : 'Double-click to name'}
           </div>
         )}

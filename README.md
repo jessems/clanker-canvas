@@ -59,6 +59,10 @@ Arrows join two elements and follow them when they move, resize or get rearrange
 
 Agents add arrows with `connectors` in `create_board` and `set_board`, and with `addConnectors`, `updateConnectors` and `deleteConnectorIds` in `mutate_notes`.
 
+## Export
+
+Press the download button to copy the board as an image or save it as a PNG or PDF. With elements selected, only those are exported. The PDF is one page holding a sharp image, so its text can't be selected.
+
 ## Reuse the whiteboard
 
 [Embed Clanker Canvas in another app](packages/README.md) with `@clanker-canvas/core` for local state, layout and agent context, `@clanker-canvas/react` for the editor, and optional `@clanker-canvas/mcp` for agent tools. Run `npm run pack:packages` to build installable tarballs. The [local MCP example](examples/local-mcp.mjs) saves a board to a JSON file.
@@ -71,10 +75,14 @@ Agents add arrows with `connectors` in `create_board` and `set_board`, and with 
   - Live WebSocket sync at `/ws/:boardId`
   - REST helpers at `/api/boards` and `/api/health`
 - **SQLite-backed Durable Object** (`src/worker/board-do.ts`):
-  - One `BoardDO` per board slug persisting notes, title, revision, diff baseline, and durable handoff submissions indefinitely in SQLite
+  - One `BoardDO` per board slug persisting notes, title, revision, diff baseline, and durable handoff submissions indefinitely in SQLite (`src/worker/board-store.ts`)
   - WebSocket Hibernation API for real-time agent-to-browser updates without page reloads
   - Pull-per-turn sync: `get_board` returns only what the user changed since the agent's last read (or a one-line "no changes"), and marks it read
   - Optional blocking handoff (`wait_for_user` + an "Agent waiting · Send" button shown only while an agent waits) for when the user asks the agent to wait
+- **Agent edits** go through `applyAgentEdit` (`packages/core/src/agentEdits.ts`), which also reports what the agent missed, what failed and what overlaps
+- **MCP tools** live in `packages/mcp/src/tools`, one file per tool, and serve both the hosted and the local server
+
+`tests/repository.test.ts` checks these boundaries. Its failure messages say where new code belongs.
 
 ## MCP Tools
 
@@ -84,11 +92,13 @@ For user journeys, agents default to `flow`. Steps run left to right in a horizo
 | --- | --- |
 | `create_board` | Create a new live whiteboard with optional title, initial sticky notes, and constellation layout (`clusters`, `columns`, `grid`, `flow`, `radial`, `freeform`). |
 | `get_board` | Call at the start of every user message. Returns what the user changed since the agent's last read plus spatial clusters, or "no changes". `view: "full"` returns every note. |
-| `set_board` | Replace the board with a new constellation and animate updates live in the open browser. |
+| `set_board` | Replace the board with a new constellation and animate updates live in the open browser. Refused while the user has changes the agent hasn't read. |
 | `mutate_notes` | Incrementally add, edit, move, recolor, resize, or delete notes (or rename the board) live. Adds, edits and deletes arrows too. |
 | `arrange_notes` | Re-arrange existing notes into a clean non-overlapping constellation without rewriting their text. |
 | `wait_for_user` | Only when the user asks the agent to wait. Blocks until the user clicks **Send** (shown while the agent waits); returns `{ status: "submitted", diff, spatial, notes }` or `{ status: "still_editing" }` after ~45s so the agent can seamlessly re-wait. |
 | `set_walkthrough` | Save a narrated tour of the board: a title, an optional intro and up to 40 steps, each with caption text and the element IDs to zoom to. Returns the `/<board>/walkthrough` link. `remove: true` deletes it. |
+
+Every edit returns only what it changed, plus `problems` (parts that failed, such as unknown IDs), `layoutIssues` (overlaps, cut-off text, arrows crossing notes) and `userChanges` (what the user did that the agent hadn't read yet). People can undo an agent's edit with Cmd/Ctrl+Z.
 
 ## Run locally
 

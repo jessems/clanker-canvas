@@ -1,4 +1,3 @@
-import { countOverlaps } from './layout.js';
 import type { BoardDiff, BoardState, SpatialAnalysis } from './types.js';
 
 /** Observations only. Never change the board or infer a participant's intent. */
@@ -24,10 +23,6 @@ export function boardGuidance(board: BoardState, spatial: SpatialAnalysis, diff?
   });
   if (crowded) {
     hints.push('Some notes are tightly packed. Leave space for additions and check before spreading out a group.');
-  }
-  const overlapping = countOverlaps(board.notes);
-  if (overlapping) {
-    hints.push(`${overlapping === 1 ? '1 pair of elements overlaps' : overlapping + ' pairs of elements overlap'}, so some text is hidden. Ask before moving people's notes apart.`);
   }
   return hints;
 }

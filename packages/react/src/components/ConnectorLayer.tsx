@@ -251,6 +251,7 @@ function Handles({ connector, geometry, zoom, isMobile, onEndPointerDown, onBend
       onPointerDown={start}
       onDoubleClick={(e) => e.stopPropagation()}
       style={{ transform: `translate3d(${p.x - size / 2}px, ${p.y - size / 2}px, 0)`, width: size, height: size, cursor }}
+      data-editor-only
       className="connector-handle"
     >
       <div className={className} style={{ transform: `scale(${1 / zoom})` }} />

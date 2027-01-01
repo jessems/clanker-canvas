@@ -144,7 +144,7 @@ export const StickyNoteCard: React.FC<StickyNoteCardProps> = ({
           />
         ) : (
           <div className="font-note text-[15px] leading-[1.45] font-medium">
-            <span className="italic opacity-45">
+            <span data-editor-only className="italic opacity-45">
               {isMobile ? 'Tap to edit…' : 'Double-click to write…'}
             </span>
           </div>

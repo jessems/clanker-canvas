@@ -1,5 +1,7 @@
 import { boardGuidance } from './guidance.js';
 import { detectSpatialClusters } from './clusters.js';
+import { applyAgentEdit, type AgentEdit, type AgentEditOutcome } from './agentEdits.js';
+import { carryOver, type HistoryEntry } from './history.js';
 import { captureBaseline, computeBoardDiff, describeConnections } from './diff.js';
 import { layoutConstellation } from './layout.js';
 import { assertConnectable, createConnectors, makeConnector, normalizeConnectors, patchConnector, resetBends } from './connectors.js';
@@ -39,7 +41,7 @@ export type BoardEdit =
   | { type: 'board:set_walkthrough'; walkthrough: Walkthrough | null };
 
 type EditOptions = { recordHistory?: boolean; persist?: boolean };
-type Contents = Pick<BoardState, 'title' | 'notes' | 'connectors'>;
+type Contents = HistoryEntry;
 type Listener = (state: BoardState) => void;
 type CommitListener = (edit: BoardEdit, state: BoardState) => void;
 
@@ -139,12 +141,33 @@ export function createBoard(options: BoardOptions = {}) {
       commits.add(listener);
       return () => { commits.delete(listener); };
     },
-    /** Apply authoritative remote state without echoing it or undoing over it. */
+    /** Load a board from elsewhere without echoing it. Starts a new undo history. */
     receive(next: BoardState) {
       state = snapshot(next);
       initial = captureBaseline(state);
       past.length = future.length = 0;
       publish();
+    },
+    /** Take in a live edit someone else made. An agent's edit can be undone here; other people's stay out of reach. */
+    receiveEdit(next: BoardState, by: 'agent' | 'person') {
+      const previous = state;
+      const incoming = snapshot(next);
+      if (by === 'person') {
+        for (const entries of [past, future]) {
+          entries.forEach((entry, i) => { entries[i] = carryOver(entry, previous, incoming); });
+        }
+      } else if (computeBoardDiff(captureBaseline(previous), incoming).hasChanges) {
+        pushHistory();
+      }
+      state = incoming;
+      initial = captureBaseline(state);
+      publish();
+    },
+    /** Apply an agent's edit as one undo step. Nothing changes when it is refused. */
+    applyAgentEdit(edit: AgentEdit, lastRead: BoardBaseline): AgentEditOutcome {
+      const outcome = applyAgentEdit(state, lastRead, edit);
+      if (outcome.status === 'applied' && outcome.report.applied.hasChanges) change(outcome.contents, undefined);
+      return outcome;
     },
     getAgentContext: (baseline = initial) => getAgentContext(state, baseline),
     captureBaseline: () => captureBaseline(state),
@@ -192,7 +215,7 @@ export function createBoard(options: BoardOptions = {}) {
         { type: 'connector:delete', ids });
     },
     mutateNotes(params: NoteMutation) {
-      const { notes, connectors, ...changes } = mutateBoardNotes(state.notes, params, state.connectors);
+      const { notes, connectors, problems: _problems, ...changes } = mutateBoardNotes(state.notes, params, state.connectors);
       change({ title: params.title?.trim() ?? state.title, notes, connectors });
       return changes;
     },

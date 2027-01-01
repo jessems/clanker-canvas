@@ -116,6 +116,7 @@ export default {
       const stub = env.BOARDS.get(id);
       const { board } = await stub.initializeBoard({
         boardId,
+        createdBy: 'person',
         title: body.title ?? template?.title,
         ...(template ? { notes: template.elements, layout: 'freeform' as const } : {}),
       });
@@ -139,7 +140,7 @@ export default {
       }
       const id = env.BOARDS.idFromName(boardId);
       const stub = env.BOARDS.get(id);
-      const snapshot = await stub.getSnapshot({ boardId });
+      const snapshot = await stub.getSnapshot(boardId);
       return jsonResponse(snapshot);
     }
 

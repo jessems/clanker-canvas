@@ -11,3 +11,5 @@ export * from './board.js';
 export * from './templates.js';
 export * from './walkthrough.js';
 export * from './boxes.js';
+export * from './layoutIssues.js';
+export * from './agentEdits.js';

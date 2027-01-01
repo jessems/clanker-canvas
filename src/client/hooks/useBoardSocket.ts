@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BoardEdit, CanvasBoard } from '@clanker-canvas/core';
+import type { BoardEdit, BoardState, CanvasBoard } from '@clanker-canvas/core';
 import type { ClientMessage, ServerMessage } from '../../shared/protocol.js';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
@@ -98,6 +98,15 @@ export function useBoardSocket(boardId: string, editor: CanvasBoard) {
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
     let attempt = 0;
+    let loaded = false;
+
+    /** Typing that is still waiting to be sent isn't in the board the server just sent. */
+    const withPendingText = (board: BoardState): BoardState => {
+      const pending = pendingText.current;
+      return pending
+        ? { ...board, notes: board.notes.map((n) => (n.id === pending.id ? { ...n, ...pending.patch } : n)) }
+        : board;
+    };
 
     const connect = () => {
       if (!active) return;
@@ -129,16 +138,18 @@ export function useBoardSocket(boardId: string, editor: CanvasBoard) {
         }
 
         if (msg.type === 'board:init') {
-          editor.receive(msg.board);
+          if (loaded) editor.receiveEdit(withPendingText(msg.board), 'person');
+          else editor.receive(msg.board);
+          loaded = true;
           setReady(true);
           setAgentWaiting(msg.agentWaiting);
           setHasUnsentEdits(msg.hasPendingChanges);
         } else if (msg.type === 'board:state') {
           const prev = editor.getState();
-          editor.receive(msg.board);
+          editor.receiveEdit(withPendingText(msg.board), msg.source === 'agent' ? 'agent' : 'person');
 
           if (msg.source === 'agent') {
-            setHasUnsentEdits(false);
+            setHasUnsentEdits(pendingText.current !== null);
             const highlightList = [
               ...(msg.addedNoteIds ?? []),
               ...(msg.changedNoteIds ?? []),
@@ -164,7 +175,7 @@ export function useBoardSocket(boardId: string, editor: CanvasBoard) {
         } else if (msg.type === 'agent:waiting') {
           setAgentWaiting(msg.waiting);
         } else if (msg.type === 'agent:read') {
-          setHasUnsentEdits(false);
+          setHasUnsentEdits(pendingText.current !== null);
           if (msg.hadChanges) {
             showToast({
               title: 'Agent read your changes',

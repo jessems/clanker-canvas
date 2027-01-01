@@ -213,7 +213,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect((await fetch(BASE_URL + '/api/showcase', { method: 'POST' })).status).toBe(405);
   });
 
-  it('registers all 6 MCP tools', async () => {
+  it('registers every MCP tool', async () => {
     const { tools } = await mcpClient.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([
@@ -222,6 +222,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
       'get_board',
       'mutate_notes',
       'set_board',
+      'set_walkthrough',
       'wait_for_user',
     ]);
   });
@@ -361,7 +362,7 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     };
 
     expect(waitResult.status).toBe('submitted');
-    expect(waitResult).toMatchObject({ guidance: [expect.stringContaining('Preserve positions')] });
+    expect(waitResult).toMatchObject({ guidance: expect.arrayContaining([expect.stringContaining('Preserve positions')]) });
     expect(waitResult.diff.hasChanges).toBe(true);
     expect(waitResult.diff.added.map((n) => n.id)).toContain('n_human1');
     expect(waitResult.diff.deleted.map((n) => n.id)).toContain(secondNoteId);
@@ -422,16 +423,16 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
           ],
         },
       })
-    ) as { notes: unknown[] };
-    expect(replaced.notes).toHaveLength(3);
+    ) as { applied: { added: unknown[] } };
+    expect(replaced.applied.added).toHaveLength(3);
 
     const arranged = extractJsonFromToolResult(
       await mcpClient.callTool({
         name: 'arrange_notes',
         arguments: { boardId: created.boardId, layout: 'radial' },
       })
-    ) as { notes: unknown[] };
-    expect(arranged.notes).toHaveLength(3);
+    ) as { applied: { updated: unknown[] } };
+    expect(arranged.applied.updated.length).toBeGreaterThan(0);
 
     browser.close();
   });
@@ -648,5 +649,41 @@ describe('Clanker Canvas Worker + Durable Object + MCP E2E', () => {
     expect(await settle()).not.toHaveProperty('connectors');
     browser.close();
     other.close();
+  });
+
+  it('never hides a person\'s edits from the agent, whichever call comes next', async () => {
+    const textOf = (r: unknown) => (r as { content: Array<{ text?: string }> }).content.map((c) => c.text ?? '').join('\n');
+    const call = async (name: string, args: Record<string, unknown>) => mcpClient.callTool({ name, arguments: { boardId, ...args } });
+    const { boardId } = extractJsonFromToolResult(await mcpClient.callTool({
+      name: 'create_board', arguments: { notes: [{ id: 'a', text: 'Alpha' }, { id: 'b', text: 'Beta' }] },
+    })) as { boardId: string };
+    const browser = new TestBrowserSocket(boardId);
+    await browser.open();
+    const write = async (text: string) => {
+      browser.send({ type: 'note:update', id: 'a', patch: { text } });
+      browser.send({ type: 'ping' });
+      await browser.nextMessage((m) => m.type === 'pong');
+    };
+
+    await write('Written before an agent edit');
+    expect(textOf(await call('mutate_notes', { update: [{ id: 'b', color: 'sky' }] }))).toContain('Written before an agent edit');
+
+    await write('Written before a reset');
+    const refused = await call('set_board', { notes: [{ text: 'Reset' }] });
+    expect(refused.isError).toBe(true);
+    expect(textOf(await call('get_board', {}))).toContain('Written before a reset');
+
+    await write('Sent with nobody waiting');
+    browser.send({ type: 'handoff:submit' });
+    await browser.nextMessage((m) => m.type === 'handoff:ack');
+    expect(textOf(await call('get_board', {}))).toContain('Sent with nobody waiting');
+    expect(textOf(await call('get_board', {}))).toMatch(/^No changes/);
+
+    const { id } = await (await fetch(`${BASE_URL}/api/boards`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: 'story-map' }),
+    })).json() as { id: string };
+    const replaced = await mcpClient.callTool({ name: 'set_board', arguments: { boardId: id, notes: [{ text: 'Reset' }] } });
+    expect(replaced.isError).toBe(true);
+    browser.close();
   });
 });

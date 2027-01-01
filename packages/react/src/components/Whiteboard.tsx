@@ -39,6 +39,8 @@ import {
 import { useBoardState, useWhiteboard } from '../hooks.js';
 import { readElements, writeElements, type CopiedElements } from '../clipboard.js';
 import { NOTE_PALETTE } from '../palette.js';
+import { ExportMenu } from '../export/ExportMenu.js';
+import { renderBoard, type ExportFormat } from '../export/renderBoard.js';
 import { MobileHistory } from './MobileHistory.js';
 import { MobileNoteEditor } from './MobileNoteEditor.js';
 import { ConnectorLayer, type ConnectorDraft, type ConnectorEnd } from './ConnectorLayer.js';
@@ -210,6 +212,7 @@ function Editor({
     deleteNotes, createConnector, updateConnector, deleteConnectors, undo, redo } = editor;
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const [isMobile, setIsMobile] = useState(false);
   useLayoutEffect(() => {
     const el = containerRef.current!;
@@ -825,6 +828,19 @@ function Editor({
 
   const duplicateSelected = useCallback(() => insertCopies(selectedElements(), 28, 28), [insertCopies, selectedElements]);
 
+  const exportBoard = useCallback(async (format: ExportFormat) => {
+    const ids = selectedIdsRef.current;
+    const contents = ids.size ? selectedElements() : editor.getState();
+    // Selection outlines and handles are part of the elements, so take them off before drawing.
+    setSelectedIds(new Set());
+    setSelectedConnectorId(null);
+    setEditingNoteId(null);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rendering = renderBoard({ root: rootRef.current!, world: worldRef.current!, contents }, format);
+    setSelectedIds(ids);
+    return rendering;
+  }, [editor, selectedElements]);
+
   /** Where the mouse is over the canvas, in client coordinates. Null when it is elsewhere. */
   const mouseRef = useRef<Point | null>(null);
   useEffect(() => {
@@ -1142,11 +1158,19 @@ function Editor({
       }
     };
 
+    // An agent can change the board before anyone clicks it, so undo also works from the rest of the page.
+    const onPageKeyDown = (e: KeyboardEvent) => {
+      const inBoard = e.target instanceof Element && e.target.closest('.clanker-canvas-root');
+      if (!inBoard && !e.defaultPrevented && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') onKeyDown(e);
+    };
+
     const root = rootRef.current!;
     root.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onPageKeyDown);
     window.addEventListener('keyup', onKeyUp);
     return () => {
       root.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onPageKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [deleteConnector, deleteNotes, duplicateSelected, fitViewToNotes, redo, undo]);
@@ -1699,6 +1723,17 @@ function Editor({
     setEditingNoteId(null);
   }, []);
 
+  const exportMenu = (buttonClass: string, menuClass: string) => (
+    <ExportMenu
+      title={board.title}
+      selectedCount={selectedIds.size}
+      disabled={notes.length === 0}
+      render={exportBoard}
+      buttonClass={buttonClass}
+      menuClass={menuClass}
+    />
+  );
+
   // Typing after a history action starts a new edit, even with the sheet open.
   const mobileHistory = (
     <MobileHistory
@@ -1805,6 +1840,7 @@ function Editor({
           return (
             <div
               key={side}
+              data-editor-only
               data-connector-start={side}
               title="Drag to another element to draw an arrow"
               onPointerDown={(e) => {
@@ -1873,7 +1909,7 @@ function Editor({
             }}
             className="pointer-events-none absolute top-0 left-0 h-0 w-0"
           >
-            <div className="pointer-events-auto">
+            <div ref={worldRef} className="pointer-events-auto">
               {/* Boxes first, so arrows and notes are drawn over them */}
               {boxesBackToFront(notes).map(renderElement)}
               <ConnectorLayer
@@ -1895,6 +1931,7 @@ function Editor({
                 return target && (
                   <div
                     key={i}
+                    data-editor-only
                     className="connector-target"
                     style={{
                       transform: `translate3d(${target.x - 5}px, ${target.y - 5}px, 0)`,
@@ -2080,6 +2117,10 @@ function Editor({
               ))}
             </div>
           )}
+
+          <div className="pointer-events-auto self-end">
+            {exportMenu('studio-panel flex h-11 w-11 items-center justify-center rounded-2xl text-[var(--ink-secondary)] disabled:hidden', 'right-0 bottom-full mb-2')}
+          </div>
 
           <div className="studio-panel pointer-events-auto flex max-w-full items-center rounded-2xl p-1">
             {mobileHistory}
@@ -2400,6 +2441,10 @@ function Editor({
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
+            {exportMenu(
+              'flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] disabled:opacity-35 dark:hover:bg-white/10',
+              'right-0 bottom-full mb-3',
+            )}
           </div>
         </footer>
 

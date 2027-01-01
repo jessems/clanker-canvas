@@ -78,6 +78,7 @@ export const BoardMarker: React.FC<BoardMarkerProps> = ({
     />
   ) : (
     <div
+      data-editor-only
       className={[
         textClass,
         'italic opacity-40 transition-opacity',

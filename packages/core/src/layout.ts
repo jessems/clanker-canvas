@@ -148,13 +148,10 @@ function intersects(
 }
 
 /** Pairs of elements that overlap, so text on one hides part of the other. Boxes sit behind everything. */
-export function countOverlaps(all: StickyNote[]): number {
+export function overlappingPairs(all: readonly StickyNote[]): Array<[StickyNote, StickyNote]> {
   const elements = all.filter((e) => !isBox(e));
-  let count = 0;
-  elements.forEach((a, i) => {
-    for (const b of elements.slice(i + 1)) if (intersects(a, b)) count++;
-  });
-  return count;
+  return elements.flatMap((a, i) =>
+    elements.slice(i + 1).filter((b) => intersects(a, b)).map((b): [StickyNote, StickyNote] => [a, b]));
 }
 
 /**
