@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Clock, Copy, LayoutTemplate, Moon, Plus, Sun, Terminal, X } from 'lucide-react';
 import { BOARD_TEMPLATES, elementKind, type BoardTemplate } from '@clanker-canvas/core';
 import { NOTE_PALETTE } from '@clanker-canvas/react';
+import { Features } from './Features.js';
 import { Showcase } from './Showcase.js';
 import { forgetBoard, formatRelativeTime, loadRecentBoards, type RecentBoard } from '../recentBoards.js';
 
@@ -141,9 +142,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </header>
       <main className="home-main">
-        {createFailed && <p role="alert" className="studio-panel absolute top-20 left-1/2 z-50 -translate-x-1/2 rounded-lg p-3">Couldn’t create a board. Check your connection and try again.</p>}
+        {createFailed && <p role="alert" className="studio-panel fixed top-20 left-1/2 z-50 -translate-x-1/2 rounded-lg p-3">Couldn’t create a board. Check your connection and try again.</p>}
         <Showcase darkMode={darkMode}/>
       </main>
+      <Features creating={creating} onNewBoard={() => handleCreateBoard()} onConnect={() => open('connect')}/>
       <dialog className="home-dialog" ref={dialog} aria-label={panel === 'recent' ? 'Recent boards' : panel === 'templates' ? 'Templates' : 'Connect AI'}
         onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
         <div className="p-4 sm:p-6">

@@ -121,9 +121,27 @@ export function Showcase({ darkMode }: { darkMode: boolean }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [board]);
 
+  // The canvas pans on wheel. Here the wheel scrolls the page, and only zooming is for the canvas.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current!;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) takeOver();
+      else e.stopPropagation();
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    return () => el.removeEventListener('wheel', onWheel, { capture: true });
+  }, []);
+
+  function onPointerDown(e: React.PointerEvent) {
+    const scrolling = e.pointerType === 'touch' && !(e.target as Element).closest('[data-note-id], button');
+    if (scrolling) e.stopPropagation();
+    else takeOver();
+  }
+
   return (
-    <div className={editing ? 'showcase-board' : 'showcase-board idle'} onPointerDownCapture={takeOver}
-      onWheelCapture={takeOver} onKeyDownCapture={takeOver}>
+    <div ref={root} className={editing ? 'showcase-board' : 'showcase-board idle'} onPointerDownCapture={onPointerDown}
+      onKeyDownCapture={takeOver}>
       <div className="home-intro" ref={intro}>
         <h1>Think <em>together.<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden><path d="M5 15 Q120 -3 294 10 M58 17 Q160 6 242 15" /></svg></em></h1>
         <p>A whiteboard for you and your AI. <span className="desktop-hint">Drag a note to try it.</span><span className="touch-hint">Hold a note to move it.</span></p>

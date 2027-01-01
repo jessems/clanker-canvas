@@ -524,6 +524,23 @@ it('keeps the full-screen homepage draggable through the floating heading', asyn
   expect(note.style.transform).toMatch(/translate3d\([^,]+, -\d+px/);
 });
 
+it('lets visitors scroll past the homepage canvas', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
+  await act(async () => root.render(h(Showcase, { darkMode: false })));
+  const canvas = host.querySelector('.whiteboard-viewport > div')!;
+  const wheel = (ctrlKey: boolean) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 });
+    Object.defineProperty(event, 'ctrlKey', { value: ctrlKey });
+    act(() => { canvas.dispatchEvent(event); });
+    return event;
+  };
+  expect(wheel(false).defaultPrevented).toBe(false);
+  act(() => { canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 1 })); });
+  expect(host.querySelector('.showcase-board.idle')).toBeTruthy();
+  expect(wheel(true).defaultPrevented).toBe(true);
+  expect(host.querySelector('.showcase-board.idle')).toBeNull();
+});
+
 it.each(['canvas', 'note'])('keeps the homepage title when double-clicking a %s', async target => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
   await act(async () => root.render(h(Showcase, { darkMode: false })));

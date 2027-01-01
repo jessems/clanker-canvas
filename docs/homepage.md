@@ -22,3 +22,7 @@ The demo runs on boards with 2–12 notes. It groups café ideas by keywords and
 Interacting with it gives the visitor a temporary local copy. Reloading discards those changes and returns to the current public board.
 
 With no configured board the client uses a built-in example. To disconnect the source, remove the Worker secret with `npx wrangler secret delete SHOWCASE_BOARD_ID`. Use a new board to rotate a leaked edit link.
+
+## Features section
+
+The list lives in `src/client/features/index.ts`, next to its clips. The clips are recordings of the real app driven by real MCP calls. After changing how the editor looks, record them again with [`scripts/feature-clips.mjs`](../scripts/feature-clips.mjs). Visitors who prefer reduced motion see a still image.
